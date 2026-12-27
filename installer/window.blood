@@ -1,0 +1,168 @@
+/// What the window does: which page is there, and what the buttons, Esc and the close button do on it.
+namespace setup
+
+/// What the window is opened for.
+struct About {
+    remove: bool = false
+    installed: Option<Installed> = .None
+    /// What the app takes on the disk.
+    bytes: u64 = 0
+    /// The switches that are on. Without it they are as they were, or as the app wants them.
+    tasks: Option<str> = .None
+    /// The folder of the app, if there is one.
+    data: Option<str> = .None
+    delete_data: bool = false
+}
+
+/// What is to be done outside the window; `turn` in main.blood does it.
+@derive(Eq, Show)
+enum Want {
+    Begin { job: Job }
+    StartApp
+    ShowLog { file: str }
+}
+
+enum Do {
+    Main
+    /// Out: the quiet button, Esc, the close button.
+    Leave
+    Log
+    Chosen { i: i64 }
+    Switched { i: u64, on: bool }
+    /// From outside.
+    Told { news: News, left: Option<str> }
+    Counted { bytes: u64 }
+    Running { on: bool }
+    Trouble { text: str }
+}
+
+struct State {
+    about: About
+    task: Task
+    page: Page
+    on: Vec<bool>
+    /// 1: the data goes too.
+    choice: i64 = 0
+    data_bytes: Option<u64> = .None
+    running: bool = false
+    step: Step = .Prepare
+    /// It was asked to close while it works, and says why it does not.
+    closing: bool = false
+    amount: str = ""
+    progress: f32 = 0.0
+    log: Option<str> = .None
+    /// It failed because there is nothing to remove: no use in trying again.
+    missing: bool = false
+    wants: Vec<Want> = []
+}
+
+fn State.new(move about: About, running: bool) -> State {
+    let task: Task = if about.remove { .Remove } else if about.installed is .Some(there) {
+        if there.version != APP_VERSION { .Update } else { .Install }
+    } else { .Install }
+    let on = Vec.new<bool>()
+    if !about.remove {
+        for s in switches() {
+            let is_on = s.on
+            if about.tasks is .Some(tasks) {
+                is_on = false
+                for t in std.text.split(tasks, ",") { if t == s.task { is_on = true } }
+            } else if about.installed is .Some(there) {
+                is_on = false
+                for t in there.tasks { if t == s.task { is_on = true } }
+            }
+            on.push(is_on)
+        }
+    }
+    let choice = if about.data is .Some(_) && about.delete_data { 1 } else { 0 }
+    let s = State { about, task, page: Page { page: .Ask }, on, running, choice }
+    s.ask()
+    s
+}
+
+/// The data is to go too.
+fn State.deletes(s: State) -> bool { s.about.data is .Some(_) && s.choice == 1 }
+
+fn State.asks_data(s: State) -> bool { s.about.remove && s.about.data is .Some(_) }
+
+fn State.ask(mut s: State) {
+    s.page = if s.about.remove { page_remove(s.about.data is .Some(_), s.deletes(), s.running) } else {
+        page_install(if s.about.installed is .Some(there) { .Some(there.version.clone()) } else { .None }, s.running, s.about.bytes)
+    }
+}
+
+priv fn State.begin(mut s: State) {
+    let job: Job = if s.about.remove { .Remove { delete_data: s.deletes() } } else {
+        let tasks = Vec.new<str>()
+        let all = switches()
+        for i in 0..all.len() { if s.on[i] { tasks.push(all[i].task.clone()) } }
+        .Install { tasks: std.text.join(tasks, ",") }
+    }
+    s.closing = false
+    s.to_step(.Prepare)
+    s.wants.push(.Begin { job })
+}
+
+priv fn State.to_step(mut s: State, step: Step) {
+    s.step = step
+    s.progress = 0.0
+    s.amount = ""
+    s.page = page_work(s.task, step, s.closing)
+}
+
+/// `left` is the folder of the app if it is still there after a removal.
+fn State.told(mut s: State, news: News, left: Option<str>) {
+    match news {
+        .Step { step } => s.to_step(step)
+        .Progress { done } => {
+            s.progress = done
+            s.amount = "${std.f32.floor(done * 100.0 + 0.5).to_i64()} %"
+        }
+        .End { failure: .Some(f) } => {
+            s.page = page_failed(s.task, f)
+            s.log = f.log.clone()
+            s.missing = f.why is .Missing
+        }
+        .End { failure: .None } => {
+            s.page = if s.task is .Remove { page_removed(left, s.deletes()) } else { page_installed(s.task) }
+        }
+    }
+}
+
+fn update(mut s: State, mut k: buk.Kit<Do>, move do: Do, mut c: ui.Cmds<buk.Msg<Do>>) {
+    match do {
+        .Main => match s.page.page {
+            .Ask => s.begin()
+            .Failed => if s.missing { s.leave(mut c) } else { s.begin() }
+            .Done => if s.task is .Remove { s.leave(mut c) } else { s.wants.push(.StartApp) }
+            .Work => ()
+        }
+        .Leave => s.leave(mut c)
+        .Log => if s.log is .Some(file) { s.wants.push(.ShowLog { file: file.clone() }) }
+        .Chosen { i } => {
+            s.choice = i
+            s.ask()
+        }
+        .Switched { i, on } => s.on[i] = on
+        .Told { news, left } => s.told(news, left)
+        .Counted { bytes } => s.data_bytes = .Some(bytes)
+        // The app may be opened or closed meanwhile.
+        .Running { on } => {
+            s.running = on
+            if s.page.page is .Ask { s.ask() }
+        }
+        .Trouble { text } => k.error(text)
+    }
+}
+
+/// What the close button does.
+priv fn State.leave(mut s: State, mut c: ui.Cmds<buk.Msg<Do>>) {
+    if s.page.page is .Work {
+        s.closing = true
+        s.page = page_work(s.task, s.step, true)
+    } else { c.quit() }
+}
+
+impl buk.Tested<Do> for State {
+    fn change(mut s: State, mut k: buk.Kit<Do>, move do: Do, mut c: ui.Cmds<buk.Msg<Do>>) { update(mut s, mut k, move do, mut c) }
+}

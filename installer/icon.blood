@@ -1,0 +1,87 @@
+/// The icon of the exe as a picture for the window.
+namespace setup
+
+const RT_ICON: u64 = 3
+const RT_GROUP_ICON: u64 = 14
+
+/// `size` by `size` pixels of red, green, blue and alpha. Empty when the exe has no icon. It is the frame of this size, or
+/// the largest one scaled down: `LoadImageW` filters roughly, may scale a smaller frame up and leaves the whole icon a
+/// little see-through, and `LoadIconWithScaleDown` is only in the version 6 of the common controls, which the manifest
+/// of Blood does not ask for.
+fn load_icon(size: u64, program: u64 = 0) -> Vec<u8> needs { Win } {
+    let .Some(group) = part(RT_GROUP_ICON, 1, program) else { return [] }
+    let list = group.bytes()
+    let best: u64 = 0
+    let id: u64 = 0
+    for i in 0..get_u16(list[0..], 4).to_u64() {
+        let at = 6 + 14 * i
+        // 256 is written as 0.
+        let side = if list[at] == 0 { 256 } else { list[at].to_u64() }
+        if best != size && (side == size || side > best) {
+            best = side
+            id = get_u16(list[0..], at + 12).to_u64()
+        }
+    }
+    let .Some(frame) = part(RT_ICON, id, program) else { return [] }
+    let pixels = frame_pixels(frame, best)
+    if best == size || pixels.len() == 0 { pixels } else { scaled(pixels[0..], best, size) }
+}
+
+priv fn frame_pixels(frame: Part, side: u64) -> Vec<u8> needs { Win } {
+    let n = side.to_i64().to_i32()
+    let icon = Win.icon_from(frame.at, frame.len, 1, 0x30000, n, n, 0)
+    if icon == 0 { return [] }
+    let parts = Vec.filled(32, 0u8)
+    let out = Vec.filled(side * side * 4, 0u8)
+    let ok = Win.icon_parts(icon, mut parts[0..]) != 0
+    if ok {
+        let (mask, colour) = (get_u64(parts[0..], 16), get_u64(parts[0..], 24))
+        // The head of a bitmap of 32 bits, with room for the colours that others have.
+        let about = Vec.filled(64, 0u8)
+        buk.desktop.put_u32(mut about[0..], 0, 40)
+        buk.desktop.put_u32(mut about[0..], 4, side.to_u32())
+        // From the top.
+        buk.desktop.put_u32(mut about[0..], 8, (0x1_0000_0000 - side).to_u32())
+        buk.desktop.put_u32(mut about[0..], 12, 1 | (32 << 16))
+        let screen = Win.make_screen(0)
+        let _ = Win.pixels(screen, colour, 0, side.to_u32(), mut out[0..], mut about[0..], 0)
+        let _ = Win.drop_screen(screen)
+        let _ = Win.drop_object(colour)
+        let _ = Win.drop_object(mask)
+    }
+    let _ = Win.drop_icon(icon)
+    if !ok { return [] }
+    // Windows has blue first.
+    for i in 0..side * side {
+        let blue = out[4 * i]
+        out[4 * i] = out[4 * i + 2]
+        out[4 * i + 2] = blue
+    }
+    out
+}
+
+/// Each pixel is the average of what lies under it, weighed by how much of it does and how far that is seen.
+fn scaled(from: [u8], large: u64, small: u64) -> Vec<u8> {
+    let out = Vec.with_capacity<u8>(small * small * 4)
+    for y in 0..small {
+        for x in 0..small {
+            let sum = [0.0f32; 4]
+            let all: f32 = 0.0
+            for v in y * large / small..((y + 1) * large + small - 1) / small {
+                let high = std.num.min((y + 1) * large, (v + 1) * small) - std.num.max(y * large, v * small)
+                for u in x * large / small..((x + 1) * large + small - 1) / small {
+                    let wide = std.num.min((x + 1) * large, (u + 1) * small) - std.num.max(x * large, u * small)
+                    let i = (v * large + u) * 4
+                    let much = (high * wide).to_f32()
+                    let seen = much * from[i + 3].to_f32()
+                    for c in 0u64..3 { sum[c] += seen * from[i + c].to_f32() }
+                    sum[3] += seen
+                    all += much
+                }
+            }
+            for c in 0u64..3 { out.push(if sum[3] > 0.0 { std.num.min(255.0, sum[c] / sum[3] + 0.5).to_u8() } else { 0 }) }
+            out.push(std.num.min(255.0, sum[3] / all + 0.5).to_u8())
+        }
+    }
+    out
+}

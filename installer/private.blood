@@ -1,0 +1,125 @@
+/// What only this program may touch: a temporary folder nobody can guess or write to, and the package in the exe.
+namespace setup
+
+/// The ids build.ps1 gives them.
+const PACKAGE: u64 = 1
+const BYTES: u64 = 2
+const RCDATA: u64 = 10
+
+/// A new folder that is deleted with everything in it by `close`.
+linear struct PrivateDir { path: str }
+
+/// Of the owner and the system only.
+fn private_dir() -> PrivateDir needs { Win } fails { Refused } {
+    let path = join(temp_folder(), random_name()?)
+    let rights: u64 = 0
+    // All rights to owner and system, and none that come from the folder above.
+    if Win.rights(wide("D:P(A;OICI;FA;;;OW)(A;OICI;FA;;;SY)")[0..], 1, mut rights, 0) == 0 { fail refused() }
+    let security = Vec.filled(24, 0u8)
+    buk.desktop.put_u32(mut security[0..], 0, 24)
+    buk.desktop.put_u64(mut security[0..], 8, rights)
+    // It refuses a folder that exists.
+    let made = Win.make_folder(wide(path)[0..], .Some(security[0..]))
+    let why = refused()
+    let _ = Win.free(rights)
+    if made == 0 { fail why }
+    PrivateDir { path }
+}
+
+fn PrivateDir.close(move d: PrivateDir) needs { Win } {
+    let PrivateDir { path } = move d
+    // A program that has just ended, or a virus scanner, may hold a file for a moment.
+    for _ in 0u64..30 {
+        if remove_tree(path) { return }
+        Win.sleep(100)
+    }
+}
+
+/// A part of the exe: where it is in memory, and how long. It stays as long as the program.
+@derive(Copy)
+struct Part { at: u64, len: u32 }
+
+/// `program` is 0 for this one.
+fn part(kind: u64, id: u64, program: u64 = 0) -> Option<Part> needs { Win } {
+    let found = Win.find_resource(program, id, kind)
+    if found == 0 { return .None }
+    let at = Win.lock_resource(Win.load_resource(program, found))
+    if at == 0 { .None } else { .Some(Part { at, len: Win.resource_size(program, found) }) }
+}
+
+fn Part.bytes(p: Part) -> Vec<u8> needs { Win } {
+    let out = Vec.filled(p.len.to_u64(), 0u8)
+    if p.len > 0 { Win.copy_memory(mut out[0..], p.at, p.len.to_u64()) }
+    out
+}
+
+/// The setup made with Inno Setup in this exe. The one in the folder of the app has none.
+fn package() -> Option<Part> needs { Win } { part(RCDATA, PACKAGE) }
+
+/// What the app takes on the disk.
+fn app_bytes() -> u64 needs { Win } {
+    if part(RCDATA, BYTES) is .Some(p) { if p.len == 8 { return get_u64(p.bytes()[0..], 0) } }
+    0
+}
+
+/// Writes a part of the exe to a new file.
+fn Part.save(p: Part, path: str) needs { Win } fails { Refused } {
+    // Only where nothing is yet.
+    let file = Win.open_file(wide(path)[0..], GENERIC_WRITE, 0, 0, 1, 0x80, 0)
+    if file == NO_HANDLE { fail refused() }
+    let done: u32 = 0
+    let ok = Win.write_file(file, p.at, p.len, mut done, 0)
+    let why = refused()
+    let _ = Win.close(file)
+    if ok == 0 { fail why }
+    // A disk that is full.
+    if done != p.len { fail Refused { code: DISK_FULL } }
+}
+
+/// Starts a copy of this program from the temporary folder, so that its own can be deleted. The copy gets the handle that
+/// deletes it, for `delete_copy`.
+fn start_copy(own: str, given: [str]) needs { Win, buk.desktop.Sys } fails { Refused } {
+    let folder = temp_folder()
+    let exe = join(folder, "${random_name()?}.exe")
+    if Win.copy_file(wide(own)[0..], wide(exe)[0..], 1) == 0 { fail refused() }
+    // It goes when the last handle to it is closed.
+    let handle = Win.open_file(wide(exe)[0..], DELETE, SHARE_ALL, 0, OPEN_EXISTING, 0x0400_0000, 0)
+    if handle == NO_HANDLE { fail refused() }
+    may_inherit(handle, true)
+    buk.desktop.allow_any_foreground()
+    let args = Vec.new<str>()
+    for a in given { args.push(a.clone()) }
+    args.push("/MOVED=$handle")
+    launch_free(Start { line: buk.desktop.command_line(exe, args[0..]), folder, handles: true })?
+}
+
+/// In the copy, first: what it starts must not hold the handle too.
+fn keep_copy(handle: u64) needs { Win } { may_inherit(handle, false) }
+
+/// In the copy, last. Windows deletes no program that runs, not even when its last handle closes. So a program of
+/// Windows that ends two seconds later gets the handle.
+fn delete_copy(handle: u64) needs { Win } {
+    may_inherit(handle, true)
+    let ping = join(system_folder(), "System32\\ping.exe")
+    try { launch_free(Start { line: "\"$ping\" -n 3 127.0.0.1", folder: system_folder(), handles: true, no_console: true })? } catch { Refused { .. } => () }
+}
+
+priv fn may_inherit(handle: u64, on: bool) needs { Win } { let _ = Win.inherit(handle, 1, if on { 1 } else { 0 }) }
+
+/// A name nobody can guess.
+priv fn random_name() -> str needs { Win } fails { Refused } {
+    let bytes = Vec.filled(16, 0u8)
+    // The generator of the system.
+    let status = Win.random(0, mut bytes[0..], 16, 2)
+    if status != 0 { fail Refused { code: NOT_READY } }
+    let digits = "0123456789abcdef"
+    let out = ""
+    for b in bytes {
+        let (high, low) = ((b >> 4).to_u64(), (b & 15).to_u64())
+        out = "$out${digits[high..high + 1]}${digits[low..low + 1]}"
+    }
+    out
+}
+
+const NOT_READY: u32 = 21
+const DISK_FULL: u32 = 112

@@ -1,0 +1,24 @@
+/// What app.iss says about the app. build.ps1 writes this file for the app it builds; here it is the sample.
+namespace setup
+
+const APP_NAME: str = "Lumen"
+const APP_VERSION: str = "1.4.0"
+const APP_PUBLISHER: str = "Northwind"
+const APP_ID: str = "Northwind.Lumen"
+const APP_EXE: str = "lumen.exe"
+const APP_DIR: str = "{localappdata}\\Programs\\Lumen"
+const DATA_DIR: str = "{localappdata}\\Lumen"
+const WAIT_TEXT: str = "It finishes what it is saving first. This can take up to 40 seconds."
+const DONE_TEXT: str = "You'll find it in the Start menu."
+const KEEP_TEXT: str = "Your scenes and settings stay, for when you install it again."
+const DELETE_TEXT: str = "Your scenes and settings are deleted. This can't be undone."
+
+/// A choice of the app before the installation: its name in the `[Tasks]` of Inno Setup, on or off at the first
+/// installation, its words.
+struct AppSwitch { task: str, on: bool, text: str }
+
+fn switches() -> Vec<AppSwitch> {
+    [
+        AppSwitch { task: "desktopicon", on: false, text: "Desktop shortcut" }
+    ]
+}

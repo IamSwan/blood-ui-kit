@@ -1,0 +1,164 @@
+/// Every sentence of the window, but those of the app in app.iss.
+namespace setup
+
+/// What the window is about.
+@derive(Copy, Eq, Show)
+enum Task { Install, Update, Remove }
+
+@derive(Copy, Eq, Show)
+enum PageKind { Ask, Work, Done, Failed }
+
+/// What a page says.
+@derive(Eq, Show)
+struct Page {
+    page: PageKind
+    title: str = ""
+    text: str = ""
+    /// A small line under it, and what can be done about it.
+    note: str = ""
+    link: str = ""
+    main: str = ""
+    /// The quiet button before it.
+    other: str = ""
+}
+
+fn bar_text(removes: bool) -> str { if removes { "$APP_NAME Removal" } else { "$APP_NAME Setup" } }
+
+fn page_install(installed: Option<str>, running: bool, bytes: u64) -> Page {
+    let text = "Only for you. No administrator rights needed. ${size_text(bytes)}."
+    let main = "Install"
+    if installed is .Some(was) {
+        match by_number(was, APP_VERSION) {
+            .Less => {
+                text = "Version $was is installed. This updates it to $APP_VERSION."
+                main = "Update"
+            }
+            .Equal => {
+                text = "Version $was is installed. This puts its files in place again."
+                main = "Install again"
+            }
+            .Greater => {
+                text = "The newer version $was is installed. This puts $APP_VERSION in its place."
+                main = "Install the older one"
+            }
+        }
+    }
+    let note = if running { "$APP_NAME is open. It closes first." } else if installed is .Some(_) { "By $APP_PUBLISHER" } else { "Version $APP_VERSION by $APP_PUBLISHER" }
+    Page { page: .Ask, title: APP_NAME, text, note, main }
+}
+
+/// `asks`: there is data to keep or to delete.
+fn page_remove(asks: bool, deletes: bool, running: bool) -> Page {
+    let text = if running { "$APP_NAME is open. It closes first." } else if asks { "What should happen to your data?" } else { "This takes the program and its shortcuts off this PC." }
+    Page { page: .Ask, title: "Remove $APP_NAME?", text, main: if deletes { "Remove and delete" } else { "Remove" }, other: "Cancel" }
+}
+
+/// Keep the data or delete it. `bytes` is None until they are counted.
+fn data_cards(bytes: Option<u64>) -> Vec<buk.Way> {
+    let (takes, frees) = if bytes is .Some(b) { (" It takes ${size_text(b)}.", " It frees ${size_text(b)}.") } else { ("", "") }
+    [buk.Way { title: "Keep my data", text: "$KEEP_TEXT$takes" }, buk.Way { title: "Delete my data", text: "$DELETE_TEXT$frees" }]
+}
+
+/// `closing`: the close button or Esc was pressed meanwhile.
+fn page_work(task: Task, step: Step, closing: bool) -> Page {
+    let doing = match task {
+        .Install => "Installing"
+        .Update => "Updating"
+        .Remove => "Removing"
+    }
+    let text = if step is .Wait { WAIT_TEXT } else if !closing { "" }
+        else if step is .Prepare { "It has begun, so this window stays until the end." }
+        else if task is .Remove { "Files are being removed, so this window stays until the end." }
+        else { "Files are being copied, so this window stays until the end." }
+    Page { page: .Work, title: "$doing $APP_NAME", text, note: if closing && step is .Wait { "This window stays until the end." } else { "" } }
+}
+
+/// What stands over the bar.
+fn step_text(step: Step) -> str {
+    match step {
+        .Prepare => "Getting ready"
+        .Wait => "Waiting for $APP_NAME to close"
+        .Copy => "Copying files"
+        .Finish => "Finishing"
+        .Remove => "Removing files"
+        .Data => "Deleting your data"
+    }
+}
+
+fn page_installed(task: Task) -> Page {
+    Page { page: .Done, title: if task is .Update { "$APP_NAME is up to date" } else { "$APP_NAME is installed" }, text: DONE_TEXT, main: "Start $APP_NAME", other: "Close" }
+}
+
+fn not_started(reason: str) -> str { "$APP_NAME did not start: $reason" }
+
+/// `data` is the folder of the app if it is still there, `asked` that it was to go.
+fn page_removed(data: Option<str>, asked: bool) -> Page {
+    let text = if data is .Some(folder) {
+        if asked { "Some of your data could not be deleted: $folder" } else { "Your data is still in $folder" }
+    } else if asked { "Your data is deleted too." } else { "" }
+    Page { page: .Done, title: "$APP_NAME is removed", text, main: "Close" }
+}
+
+fn page_failed(task: Task, failure: Failure) -> Page {
+    let done = match task {
+        .Install => "installed"
+        .Update => "updated"
+        .Remove => "removed"
+    }
+    let text = match failure.why {
+        .Open => "$APP_NAME is still open. Close it, then try again."
+        .Held { file } => "Another program uses the file ${file_name(file)}. Close that program, then try again."
+        .Said { sentence } => sentence.clone()
+        .NoRoom => "The disk is full. Make some room, then try again."
+        .Blocked { reason } => "Windows did not let the setup start: $reason"
+        .Stopped => if task is .Remove { "The removal stopped before it was done. Try again." } else { "The setup stopped before it was done. Try again." }
+        .Missing => "$APP_NAME is not installed on this PC."
+    }
+    let logged = failure.log is .Some(_)
+    let missing = failure.why is .Missing
+    Page {
+        page: .Failed, title: "$APP_NAME was not $done", text
+        note: if logged { "The log has the details." } else { "" }
+        link: if logged { "Show the log" } else { "" }
+        main: if missing { "Close" } else { "Try again" }
+        other: if missing { "" } else { "Close" }
+    }
+}
+
+const MB: u64 = 1048576
+
+/// "45 MB", "1.4 GB": rounded up, so that something is never nothing.
+fn size_text(bytes: u64) -> str {
+    let mb = (bytes + MB - 1) / MB
+    if bytes == 0 { return "0 MB" }
+    if bytes < MB { return "${(bytes + 1023) / 1024} KB" }
+    if mb < 1024 { return "$mb MB" }
+    // Tenths, to the nearest.
+    let tenths = (bytes * 10 + 512 * MB) / (1024 * MB)
+    "${tenths / 10}.${tenths % 10} GB"
+}
+
+/// `1.10.0` comes after `1.9`. What is no number counts as 0.
+fn by_number(a: str, b: str) -> std.Ordering {
+    let (x, y) = (numbers(a), numbers(b))
+    for i in 0..std.num.max(x.len(), y.len()) {
+        let m = if i < x.len() { x[i] } else { 0 }
+        let n = if i < y.len() { y[i] } else { 0 }
+        if m < n { return .Less }
+        if m > n { return .Greater }
+    }
+    .Equal
+}
+
+priv fn numbers(version: str) -> Vec<u64> {
+    let out = Vec.new<u64>()
+    let from: u64 = 0
+    for i in 0..version.len() + 1 {
+        let ends = i == version.len() || version.byte(i) == 46 || version.byte(i) == 45 || version.byte(i) == 43
+        if ends {
+            out.push(number(version[from..i]) ?? 0)
+            from = i + 1
+        }
+    }
+    out
+}

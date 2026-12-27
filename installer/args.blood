@@ -1,0 +1,47 @@
+/// What the program is started with. The names are those of Inno Setup.
+namespace setup
+
+@derive(Eq, Show)
+struct Args {
+    /// `/SILENT`: no window, an exit code.
+    silent: bool = false
+    /// `/REMOVE`
+    remove: bool = false
+    /// `/DELETEDATA`
+    delete_data: bool = false
+    /// `/TASKS=a,b`: the switches that are on. Without it they stay as they were.
+    tasks: Option<str> = .None
+    /// `/LOG=file`
+    log: Option<str> = .None
+    /// `/MOVED=8`: this is the copy that removes the app, with the handle that deletes it.
+    moved: Option<u64> = .None
+}
+
+/// The arguments without the name of the program; the one it does not know is the error.
+fn read_args(args: [str]) -> Result<Args, str> {
+    let read = Args {}
+    for arg in args {
+        let cut: u64 = 0
+        while cut < arg.len() && arg.byte(cut) != 61 { cut += 1 }
+        let name = arg[0..cut].upper()
+        if cut < arg.len() {
+            let value = arg[cut + 1..arg.len()].clone()
+            while value.starts_with("\"") { value = value[1..value.len()].clone() }
+            while value.ends_with("\"") { value = value[0..value.len() - 1].clone() }
+            if name == "/TASKS" { read.tasks = .Some(value) }
+            else if name == "/LOG" && value != "" { read.log = .Some(value) }
+            else if name == "/MOVED" && !(number(value) is .None) { read.moved = number(value) }
+            else { return .Err(arg.clone()) }
+            continue
+        }
+        match name {
+            "/SILENT" | "/VERYSILENT" => read.silent = true
+            "/REMOVE" => read.remove = true
+            "/DELETEDATA" => read.delete_data = true
+            // True anyway. Scripts for programs made with Inno Setup pass them.
+            "/SUPPRESSMSGBOXES" | "/NORESTART" | "/CURRENTUSER" | "/SP-" => ()
+            _ => return .Err(arg.clone())
+        }
+    }
+    .Ok(read)
+}

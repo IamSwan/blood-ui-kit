@@ -45,6 +45,16 @@ fn lines<M>(mut v: ui.View<buk.Msg<M>>, key: str, text: str, cut: buk.Cut, size:
     }
 }
 
+/// Text that breaks into lines at `width`, for a place that has to know its height before: `paragraph_height`.
+pub fn paragraph<M>(mut v: ui.View<buk.Msg<M>>, key: str, text: str, cut: buk.Cut, size: f32, color: ui.Color, width: f32) {
+    lines(mut v, key, text, cut, size, color, width)
+}
+
+/// How high `paragraph` is.
+pub fn paragraph_height<M>(mut v: ui.View<buk.Msg<M>>, text: str, cut: buk.Cut, size: f32, width: f32) -> f32 {
+    line_top(size, lay(mut v, text, buk.font(cut, size), width, true).len(), true)
+}
+
 /// Where line `i` of a paragraph starts; `end`: where the paragraph ends that has `i` lines.
 fn line_top(size: f32, i: u64, end: bool) -> f32 {
     let at = i.to_f32() * size * 1.303

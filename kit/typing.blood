@@ -257,20 +257,28 @@ fn lay<M>(mut v: ui.View<buk.Msg<M>>, text: str, font: ui.Font, width: f32, brea
 priv fn lay_one<M>(mut v: ui.View<buk.Msg<M>>, text: str, font: ui.Font, width: f32, start: u64, end: u64, mut out: Vec<buk.Line>) {
     let from = start
     loop {
-        if v.measure_text(text[from..end], font) <= width || from >= end {
+        if from >= end {
             out.push(buk.Line { from, to: end })
             return
         }
-        // Word after word, as long as they fit. Spaces at the end of a line hang over it.
+        // Word after word, as long as they fit. Spaces at the end of a line hang over it. Each word is measured alone, with
+        // the spaces before it: the engine guesses a width it is asked for the first time and draws again once it knows,
+        // but only a few times, and which starts of a line are asked for would depend on the guesses.
         let to = from
         let next = from
+        let wide: f32 = 0.0
         while next < end {
             let stop = next
             while stop < end && text.byte(stop) == 32 { stop += 1 }
             while stop < end && text.byte(stop) != 32 { stop = after(text, stop) }
-            if v.measure_text(text[from..stop], font) > width { break }
+            wide += v.measure_text(text[next..stop], font)
+            if wide > width { break }
             to = stop
             next = stop
+        }
+        if to >= end {
+            out.push(buk.Line { from, to: end })
+            return
         }
         while to < end && to > from && text.byte(to) == 32 { to += 1 }
         if to == from {

@@ -1,0 +1,242 @@
+/// What the installer calls of Windows, and small steps made of it.
+namespace setup
+
+pub shareable extern service Win {
+    @target(os: "windows") priv fn wake_ui() = "blood_win_wake_ui"
+    @target(os: "windows") priv fn last_error() -> u32 = "GetLastError"
+    @target(os: "windows") priv fn close(handle: u64) -> i32 = "CloseHandle"
+    @target(os: "windows") priv fn dll_folders(flags: u32) -> i32 = "SetDefaultDllDirectories"
+    @target(os: "windows") priv fn message(flags: u32, source: u64, id: u32, language: u32, @ptr mut text: [u16], size: u32, args: u64) -> u32 = "FormatMessageW"
+    @target(os: "windows") priv fn sleep(ms: u32) = "Sleep"
+
+    @target(os: "windows") priv fn open_file(@ptr path: [u16], access: u32, share: u32, security: u64, how: u32, flags: u32, like: u64) -> u64 = "CreateFileW"
+    @target(os: "windows") priv fn read_file(file: u64, @ptr mut to: [u8], size: u32, mut done: u32, overlapped: u64) -> i32 = "ReadFile"
+    @target(os: "windows") priv fn write_file(file: u64, from: u64, size: u32, mut done: u32, overlapped: u64) -> i32 = "WriteFile"
+    @target(os: "windows") priv fn copy_file(@ptr from: [u16], @ptr to: [u16], keep: i32) -> i32 = "CopyFileW"
+    @target(os: "windows") priv fn attributes(@ptr path: [u16]) -> u32 = "GetFileAttributesW"
+    @target(os: "windows") priv fn final_path(file: u64, @ptr mut path: [u16], size: u32, flags: u32) -> u32 = "GetFinalPathNameByHandleW"
+    @target(os: "windows") priv fn find_first(@ptr path: [u16], @ptr mut found: [u8]) -> u64 = "FindFirstFileW"
+    @target(os: "windows") priv fn find_next(find: u64, @ptr mut found: [u8]) -> i32 = "FindNextFileW"
+    @target(os: "windows") priv fn find_close(find: u64) -> i32 = "FindClose"
+    @target(os: "windows") priv fn make_folder(@ptr path: [u16], @ptr security: Option<[u8]>) -> i32 = "CreateDirectoryW"
+    @target(os: "windows") priv fn remove_folder(@ptr path: [u16]) -> i32 = "RemoveDirectoryW"
+    @target(os: "windows") priv fn remove_file(@ptr path: [u16]) -> i32 = "DeleteFileW"
+    @target(os: "windows") priv fn temp_folder(size: u32, @ptr mut path: [u16]) -> u32 = "GetTempPathW"
+    @target(os: "windows") priv fn disk(@ptr path: [u16], mut free: u64, all: u64, total: u64) -> i32 = "GetDiskFreeSpaceExW"
+
+    @target(os: "windows") priv fn rights(@ptr text: [u16], revision: u32, mut made: u64, size: u64) -> i32 = "ConvertStringSecurityDescriptorToSecurityDescriptorW"
+    @target(os: "windows") priv fn free(at: u64) -> u64 = "LocalFree"
+    @target(os: "windows") priv fn random(algorithm: u64, @ptr mut to: [u8], size: u32, flags: u32) -> i32 = "BCryptGenRandom"
+    @target(os: "windows") priv fn inherit(handle: u64, mask: u32, flags: u32) -> i32 = "SetHandleInformation"
+
+    @target(os: "windows") priv fn get_variable(@ptr name: [u16], @ptr mut value: [u16], size: u32) -> u32 = "GetEnvironmentVariableW"
+    @target(os: "windows") priv fn set_variable(@ptr name: [u16], @ptr value: Option<[u16]>) -> i32 = "SetEnvironmentVariableW"
+    @target(os: "windows") priv fn start(app: u64, @ptr mut line: [u16], security: u64, thread: u64, inherit: i32, flags: u32, variables: u64, @ptr folder: [u16], @ptr info: [u8], @ptr mut made: [u8]) -> i32 = "CreateProcessW"
+    @target(os: "windows") priv fn wait(handle: u64, ms: u32) -> u32 = "WaitForSingleObject"
+    @target(os: "windows") priv fn exit_code(process: u64, mut code: u32) -> i32 = "GetExitCodeProcess"
+    @target(os: "windows") priv fn this_process() -> u64 = "GetCurrentProcess"
+    @target(os: "windows") priv fn process_id() -> u32 = "GetCurrentProcessId"
+    @target(os: "windows") priv fn make_job(security: u64, name: u64) -> u64 = "CreateJobObjectW"
+    @target(os: "windows") priv fn join_job(job: u64, process: u64) -> i32 = "AssignProcessToJobObject"
+    @target(os: "windows") priv fn ask_job(job: u64, what: i32, @ptr mut about: [u8], size: u32, written: u64) -> i32 = "QueryInformationJobObject"
+
+    @target(os: "windows") priv fn reg_get(root: u64, @ptr key: [u16], @ptr name: [u16], flags: u32, kind: u64, @ptr mut data: [u16], mut size: u32) -> u32 = "RegGetValueW"
+
+    @target(os: "windows") priv fn load_program(@ptr path: [u16], file: u64, flags: u32) -> u64 = "LoadLibraryExW"
+    @target(os: "windows") priv fn find_resource(module: u64, id: u64, kind: u64) -> u64 = "FindResourceW"
+    @target(os: "windows") priv fn load_resource(module: u64, found: u64) -> u64 = "LoadResource"
+    @target(os: "windows") priv fn lock_resource(loaded: u64) -> u64 = "LockResource"
+    @target(os: "windows") priv fn resource_size(module: u64, found: u64) -> u32 = "SizeofResource"
+    @target(os: "windows") priv fn copy_memory(@ptr mut to: [u8], from: u64, size: u64) = "RtlMoveMemory"
+
+    @target(os: "windows") priv fn icon_from(bits: u64, size: u32, icon: i32, version: u32, w: i32, h: i32, flags: u32) -> u64 = "CreateIconFromResourceEx"
+    @target(os: "windows") priv fn icon_parts(icon: u64, @ptr mut parts: [u8]) -> i32 = "GetIconInfo"
+    @target(os: "windows") priv fn drop_icon(icon: u64) -> i32 = "DestroyIcon"
+    @target(os: "windows") priv fn make_screen(like: u64) -> u64 = "CreateCompatibleDC"
+    @target(os: "windows") priv fn drop_screen(screen: u64) -> i32 = "DeleteDC"
+    @target(os: "windows") priv fn drop_object(object: u64) -> i32 = "DeleteObject"
+    @target(os: "windows") priv fn pixels(screen: u64, bitmap: u64, from: u32, lines: u32, @ptr mut to: [u8], @ptr mut about: [u8], colours: u32) -> i32 = "GetDIBits"
+}
+
+const NO_HANDLE: u64 = 0xFFFF_FFFF_FFFF_FFFF
+const NO_ATTRIBUTES: u32 = 0xFFFF_FFFF
+const FOLDER: u32 = 0x10
+const LINK: u32 = 0x400
+/// Reading, writing and deleting by others is fine meanwhile.
+const SHARE_ALL: u32 = 7
+const OPEN_EXISTING: u32 = 3
+const GENERIC_READ: u32 = 0x8000_0000
+const GENERIC_WRITE: u32 = 0x4000_0000
+const DELETE: u32 = 0x10000
+const FILE_NOT_FOUND: u32 = 2
+const PATH_NOT_FOUND: u32 = 3
+const SHARING_VIOLATION: u32 = 32
+
+/// Windows said no: its number.
+@derive(Show, Eq, Copy)
+struct Refused { code: u32 }
+
+fn refused() -> Refused needs { Win } { Refused { code: Win.last_error() } }
+
+fn wide(s: str) -> Vec<u16> { buk.desktop.wide(s) }
+
+fn get_u16(from: [u8], at: u64) -> u32 { from[at].to_u32() | (from[at + 1].to_u32() << 8) }
+fn get_u32(from: [u8], at: u64) -> u32 { get_u16(from, at) | (get_u16(from, at + 2) << 16) }
+fn get_u64(from: [u8], at: u64) -> u64 { get_u32(from, at).to_u64() | (get_u32(from, at + 4).to_u64() << 32) }
+
+/// The sentence of Windows for one of its numbers.
+fn reason(code: u32) -> str needs { Win } {
+    let text = Vec.filled(1024, 0u16)
+    // From the system, and what it would fill in stays as it is.
+    let n = Win.message(0x1200, 0, code, 0, mut text[0..], 1024, 0)
+    if n == 0 { return "error $code" }
+    std.text.trim(buk.desktop.narrow(text[0..])).clone()
+}
+
+/// A folder and a name in it.
+fn join(folder: str, name: str) -> str { if folder.ends_with("\\") { "$folder$name" } else { "$folder\\$name" } }
+
+/// The folder of a path; "" when there is none above it.
+fn parent(path: str) -> str {
+    let end: u64 = 0
+    for i in 0..path.len() { if path.byte(i) == 92 { end = i } }
+    path[0..end].clone()
+}
+
+/// The last part of a path.
+fn file_name(path: str) -> str {
+    let from: u64 = 0
+    for i in 0..path.len() { if path.byte(i) == 92 { from = i + 1 } }
+    path[from..path.len()].clone()
+}
+
+/// `C:\Windows`
+fn system_folder() -> str needs { Win } { variable("SystemRoot") ?? "C:\\Windows" }
+
+fn variable(name: str) -> Option<str> needs { Win } {
+    let value = Vec.filled(32768, 0u16)
+    let n = Win.get_variable(wide(name)[0..], mut value[0..], 32768)
+    if n == 0 { .None } else { .Some(buk.desktop.narrow(value[0..])) }
+}
+
+fn set_variable(name: str, value: Option<str>) needs { Win } {
+    let _ = if value is .Some(v) { Win.set_variable(wide(name)[0..], .Some(wide(v)[0..])) } else { Win.set_variable(wide(name)[0..], .None) }
+}
+
+fn temp_folder() -> str needs { Win } {
+    let path = Vec.filled(1024, 0u16)
+    let _ = Win.temp_folder(1024, mut path[0..])
+    let text = buk.desktop.narrow(path[0..])
+    if text.ends_with("\\") { text[0..text.len() - 1].clone() } else { text }
+}
+
+fn is_folder(path: str) -> bool needs { Win } {
+    let a = Win.attributes(wide(path)[0..])
+    a != NO_ATTRIBUTES && (a & FOLDER) != 0
+}
+
+/// What the disk still takes at a folder that may not exist yet.
+fn free_room(folder: str) -> u64 needs { Win } {
+    let at = folder.clone()
+    while at != "" && !is_folder(at) { at = parent(at) }
+    let free: u64 = 0xFFFF_FFFF_FFFF_FFFF
+    if at != "" { let _ = Win.disk(wide("$at\\")[0..], mut free, 0, 0) }
+    free
+}
+
+/// A program that runs, or a file another program holds: Windows would not let it be replaced.
+fn in_use(file: str) -> bool needs { Win } {
+    // To write and to delete it.
+    let handle = Win.open_file(wide(file)[0..], DELETE | 2, SHARE_ALL, 0, OPEN_EXISTING, 0, 0)
+    if handle == NO_HANDLE { return Win.last_error() == SHARING_VIOLATION }
+    let _ = Win.close(handle)
+    false
+}
+
+/// Where a path leads however it is written: with other capitals, a short name, through a link. "" when it leads nowhere.
+fn real_path(path: str) -> str needs { Win } {
+    // With the flag that opens a folder too.
+    let handle = Win.open_file(wide(path)[0..], 0, SHARE_ALL, 0, OPEN_EXISTING, 0x0200_0000, 0)
+    if handle == NO_HANDLE { return "" }
+    let text = Vec.filled(32768, 0u16)
+    let n = Win.final_path(handle, mut text[0..], 32768, 0)
+    let _ = Win.close(handle)
+    if n == 0 || n >= 32768 { "" } else { buk.desktop.narrow(text[0..]) }
+}
+
+/// One entry of a folder.
+struct Entry { name: str, attributes: u32, size: u64 }
+
+/// What is in a folder; nothing when it can't be read.
+fn entries(folder: str) -> Vec<Entry> needs { Win } {
+    let out = Vec.new<Entry>()
+    let found = Vec.filled(600, 0u8)
+    let find = Win.find_first(wide(join(folder, "*"))[0..], mut found[0..])
+    if find == NO_HANDLE { return out }
+    loop {
+        let units = Vec.new<u16>()
+        for i in 0u64..260 {
+            let u = get_u16(found[0..], 44 + 2 * i)
+            if u == 0 { break }
+            units.push(u.to_u16())
+        }
+        let name = buk.desktop.narrow(units[0..])
+        if name != "." && name != ".." {
+            out.push(Entry { name, attributes: get_u32(found[0..], 0), size: (get_u32(found[0..], 28).to_u64() << 32) | get_u32(found[0..], 32).to_u64() })
+        }
+        if Win.find_next(find, mut found[0..]) == 0 { break }
+    }
+    let _ = Win.find_close(find)
+    out
+}
+
+/// The bytes in a folder. Links are not followed. It ends early when `stop` says so.
+fn folder_size(folder: str, stop: || -> bool) -> u64 needs { Win } {
+    let sum: u64 = 0
+    if stop() { return 0 }
+    for e in entries(folder) {
+        if (e.attributes & LINK) != 0 { continue }
+        sum += if (e.attributes & FOLDER) != 0 { folder_size(join(folder, e.name), stop) } else { e.size }
+    }
+    sum
+}
+
+/// Deletes a folder and what is in it; a link goes, not what is behind it. Whether nothing is left.
+fn remove_tree(folder: str) -> bool needs { Win } {
+    for e in entries(folder) {
+        let path = join(folder, e.name)
+        if (e.attributes & FOLDER) == 0 { let _ = Win.remove_file(wide(path)[0..]) }
+        else if (e.attributes & LINK) != 0 { let _ = Win.remove_folder(wide(path)[0..]) }
+        else { let _ = remove_tree(path) }
+    }
+    Win.remove_folder(wide(folder)[0..]) != 0 || Win.last_error() == FILE_NOT_FOUND || Win.last_error() == PATH_NOT_FOUND
+}
+
+/// How a program is started.
+struct Start {
+    /// The whole command line.
+    line: str
+    folder: str
+    /// It gets the handles that may be given on.
+    handles: bool = false
+    /// Without the window a program of the console has.
+    no_console: bool = false
+}
+
+/// Starts a program: the handle of its process, to close.
+fn launch(s: Start) -> u64 needs { Win } fails { Refused } {
+    let line = wide(s.line)
+    let info = Vec.filled(104, 0u8)
+    buk.desktop.put_u32(mut info[0..], 0, 104)
+    let made = Vec.filled(24, 0u8)
+    let ok = Win.start(0, mut line[0..], 0, 0, if s.handles { 1 } else { 0 }, if s.no_console { 0x0800_0000 } else { 0 }, 0, wide(s.folder)[0..], info[0..], mut made[0..])
+    if ok == 0 { fail refused() }
+    let _ = Win.close(get_u64(made[0..], 8))
+    get_u64(made[0..], 0)
+}
+
+/// Starts it and lets go of it.
+fn launch_free(s: Start) needs { Win } fails { Refused } {
+    let process = launch(s)?
+    let _ = Win.close(process)
+}

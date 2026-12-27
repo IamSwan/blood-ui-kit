@@ -1,4 +1,4 @@
 /// Everything of the kit is a member of this workspace; an app adds only `kit` and, for the tray and the like, `desktop`.
 Workspace {
-    members: ["kit", "desktop", "gallery", "template"]
+    members: ["kit", "desktop", "gallery", "template", "installer", "installer/lumen"]
 }

@@ -1,0 +1,59 @@
+/// The app as it is on this PC, from its uninstall entry.
+namespace setup
+
+struct Installed {
+    version: str = ""
+    dir: str = ""
+    /// The switches that were on.
+    tasks: Vec<str> = []
+    /// The program of Inno Setup that removes it.
+    uninstaller: str = ""
+}
+
+/// What is installed, or None.
+fn find_installed() -> Option<Installed> needs { Win } {
+    // `"C:\...\unins000.exe" /VERYSILENT`: the other command starts this program.
+    let command = entry_text("QuietUninstallString")
+    if !command.starts_with("\"") { return .None }
+    let end: u64 = 1
+    while end < command.len() && command.byte(end) != 34 { end += 1 }
+    let dir = entry_text("InstallLocation")
+    while dir.ends_with("\\") { dir = dir[0..dir.len() - 1].clone() }
+    let tasks = Vec.new<str>()
+    for t in std.text.split(entry_text("Inno Setup: Selected Tasks"), ",") { if t.len() > 0 { tasks.push(t.clone()) } }
+    .Some(Installed { version: entry_text("DisplayVersion"), dir, tasks, uninstaller: command[1..end].clone() })
+}
+
+/// A text of the entry; "" when there is none.
+priv fn entry_text(name: str) -> str needs { Win } {
+    let data = Vec.filled(4096, 0u16)
+    let size: u32 = 8192
+    let key = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\${APP_ID}_is1"
+    // A text, of the current user.
+    if Win.reg_get(0xFFFF_FFFF_8000_0001, wide(key)[0..], wide(name)[0..], 2, 0, mut data[0..], mut size) != 0 { return "" }
+    buk.desktop.narrow(data[0..])
+}
+
+fn Installed.exe(i: Installed) -> str { join(i.dir, APP_EXE) }
+
+/// The folder the app writes to, when there is one. One that can't be looked at counts: window.iss keeps it, and that has
+/// to be told.
+fn data_folder() -> Option<str> needs { Win } {
+    if DATA_DIR == "" { return .None }
+    let folder = app_folder(DATA_DIR)
+    let a = Win.attributes(wide(folder)[0..])
+    let there = if a == NO_ATTRIBUTES { let e = Win.last_error(); e != FILE_NOT_FOUND && e != PATH_NOT_FOUND } else { (a & FOLDER) != 0 }
+    if there { .Some(folder) } else { .None }
+}
+
+/// A folder of app.iss on this PC.
+fn app_folder(of: str) -> str needs { Win } {
+    let known: [(str, str); 2] = [("{localappdata}", "LOCALAPPDATA"), ("{userappdata}", "APPDATA")]
+    for i in 0u64..2 {
+        let (name, from) = known[i].clone()
+        if of.starts_with(name) {
+            if variable(from) is .Some(base) { return "$base${of[name.len()..of.len()]}" }
+        }
+    }
+    of.clone()
+}

@@ -1,0 +1,16 @@
+/// "Lumen", the app of the installer's sample and of its test.
+Package {
+    name: "lumen"
+    version: "1.4.0"
+    entry: "lumen.main"
+    windows: Windows {
+        icon: "lumen.ico"
+        product: "Lumen"
+        description: "Lumen"
+        company: "Northwind"
+    }
+    ffi: .Some { value: Ffi { windows: Link { ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"] } } }
+    deps: [
+        Dep { name: "buk.desktop", allow_ffi: true },
+    ]
+}

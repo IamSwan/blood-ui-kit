@@ -1,0 +1,364 @@
+/// The window without a screen: what the keys and buttons do, the sentences, the lines of the script, and a picture of
+/// every page. The pictures go to the folder in `SETUP_SHOTS`, with the icon of the program in `SETUP_ICONS`; without
+/// both none is written.
+namespace setup
+
+fn open_window(move about: About, dark: bool = true) -> buk.Studio<State, Do> needs { ui.WindowHost, buk.Host, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let x = buk.Studio.open(buk.SMALL_WIDTH, buk.SMALL_HEIGHT, State.new(move about, false), draw, dark)?
+    x.k.fixed = true
+    x.rest(1000)
+    x
+}
+
+fn version(of: str) -> About { About { installed: .Some(Installed { version: of.clone() }), bytes: 45 * MB } }
+
+fn with_data() -> About { About { remove: true, data: .Some("C:\\Users\\me\\AppData\\Local\\Lumen"), installed: .Some(Installed { version: APP_VERSION }), bytes: 45 * MB } }
+
+/// The jobs it asked for since the last time.
+fn asked(mut x: buk.Studio<State, Do>) -> str {
+    let out = ""
+    for want in std.mem.replace(mut x.s.wants, []) {
+        out = if want is .Begin { job } {
+            match job {
+                .Install { tasks } => "${out}install($tasks)"
+                .Remove { delete_data } => "${out}remove($delete_data)"
+            }
+        } else { "${out}other" }
+    }
+    out
+}
+
+fn hear(mut x: buk.Studio<State, Do>, news: News, left: Option<str> = .None) needs { ui.WindowHost } {
+    x.s.told(news, left)
+    x.changed()
+    x.rest(600)
+}
+
+fn failure(why: Why) -> News { .End { failure: .Some(Failure { why: why.clone(), log: .Some("C:\\log.txt") }) } }
+
+test "enter installs and nothing closes the window meanwhile" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = open_window(About {})?
+        // The switch is after the button, around the bar.
+        x.back()
+        x.key(.Space)
+        x.key(.Tab)
+        x.key(.Enter)
+        assert asked(mut x) == "install(desktopicon)"
+        assert x.s.page.page == .Work
+        hear(mut x, .Step { step: .Copy })
+        x.key(.Enter)
+        assert x.s.page.text == ""
+        x.key(.Escape)
+        assert x.s.page.text != ""
+        assert !x.w.quit
+        assert asked(mut x) == ""
+        hear(mut x, .End { failure: .None })
+        assert x.s.page.page == .Done
+        x.key(.Escape)
+        assert x.w.quit
+        x.close()
+    }
+}
+
+test "enter tries again after a failure" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = open_window(version("0.9"))?
+        x.key(.Enter)
+        assert asked(mut x) == "install()"
+        hear(mut x, failure(.Open))
+        assert x.s.page.page == .Failed
+        assert x.there("Show the log")
+        x.key(.Enter)
+        assert x.s.page.page == .Work
+        assert asked(mut x) == "install()"
+        x.close()
+    }
+}
+
+test "what is not installed can only be closed" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = open_window(About { remove: true })?
+        x.key(.Enter)
+        assert asked(mut x) == "remove(false)"
+        hear(mut x, .End { failure: .Some(Failure { why: .Missing }) })
+        assert x.s.page.main == "Close"
+        x.key(.Enter)
+        assert asked(mut x) == ""
+        assert x.w.quit
+        x.close()
+    }
+}
+
+test "after a removal that failed before it had a log enter tries again" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = open_window(About { remove: true })?
+        x.key(.Enter)
+        assert asked(mut x) == "remove(false)"
+        hear(mut x, .End { failure: .Some(Failure { why: .NoRoom }) })
+        assert x.s.page.main == "Try again"
+        x.key(.Enter)
+        assert asked(mut x) == "remove(false)"
+        assert !x.w.quit
+        x.close()
+    }
+}
+
+test "data goes only when it is chosen" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = open_window(with_data())?
+        x.key(.Enter)
+        assert asked(mut x) == "remove(false)"
+        x.close()
+        // To the cards, and to the other one.
+        let x = open_window(with_data())?
+        x.back()
+        x.back()
+        x.key(.Right)
+        x.key(.Space)
+        assert x.s.page.main == "Remove and delete"
+        x.click_on("Remove and delete")
+        assert asked(mut x) == "remove(true)"
+        x.close()
+        // Without data there is nothing to delete, whatever the arguments say.
+        let x = open_window(About { remove: true, delete_data: true })?
+        x.key(.Enter)
+        assert asked(mut x) == "remove(false)"
+        x.close()
+    }
+}
+
+test "the switches are as they were, or as the arguments say" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let was = About { installed: .Some(Installed { version: "1.0", tasks: ["desktopicon"] }) }
+        assert State.new(was.clone(), false).on[0]
+        assert !State.new(version("1.0"), false).on[0]
+        assert State.new(About { tasks: .Some("a,desktopicon") }, false).on[0]
+        let off = was.clone()
+        off.tasks = .Some("")
+        assert !State.new(move off, false).on[0]
+    }
+}
+
+test "an app that is open is told of" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = open_window(version("0.9"))?
+        assert x.s.page.note == "By Northwind"
+        x.s.running = true
+        x.s.ask()
+        x.changed()
+        x.rest(300)
+        assert x.there("Lumen is open. It closes first.")
+        x.close()
+    }
+}
+
+test "the arguments are read in any case" {
+    let .Ok(args) = read_args(["/silent", "/Tasks=desktopicon", "/LOG=\"C:\\a.log\"", "/NORESTART"][0..]) else { assert false; return }
+    assert args == Args { silent: true, tasks: .Some("desktopicon"), log: .Some("C:\\a.log") }
+    assert read_args(["/TASKS="][0..]) == Result.Ok(Args { tasks: .Some("") })
+    assert read_args(["/MOVED=8"][0..]) == Result.Ok(Args { moved: .Some(8) })
+}
+
+test "an argument it does not know is named" {
+    let bad: [str; 5] = ["/SILENTLY", "/LOG=", "/REMOVE=1", "/MOVED=x", "file.txt"]
+    for i in 0u64..5 {
+        let named = match read_args(bad[i..i + 1]) {
+            .Err(e) => e
+            .Ok(_) => ""
+        }
+        assert named == bad[i]
+    }
+}
+
+test "the lines of the script are read" {
+    assert read_line("step wait") == Line.News { news: .Step { step: .Wait } }
+    assert read_line("progress 250") == Line.News { news: .Progress { done: 0.25 } }
+    assert read_line("progress 9000") == Line.News { news: .Progress { done: 1.0 } }
+    assert read_line("held C:\\My app\\a b.dll") == Line.Why { why: .Held { file: "C:\\My app\\a b.dll" } }
+    assert read_line("say A sentence.") == Line.Why { why: .Said { sentence: "A sentence." } }
+    let unknown: [str; 5] = ["", "step", "step x", "progress", "kept C:\\x"]
+    for i in 0u64..5 { assert read_line(unknown[i]) == Line.Other }
+}
+
+test "versions are compared by their numbers" {
+    assert by_number("1.9.0", "1.10.0") == .Less
+    assert by_number("1.4", "1.4.0") == .Equal
+    assert by_number("2.0.0", "1.10.0") == .Greater
+    assert by_number("", "0.1.0") == .Less
+}
+
+test "a size is short" {
+    assert size_text(0) == "0 MB"
+    assert size_text(1) == "1 KB"
+    assert size_text(45 * MB) == "45 MB"
+    assert size_text(1024 * MB - 1) == "1.0 GB"
+    assert size_text(1536 * MB) == "1.5 GB"
+}
+
+test "the button says what an installation does to the one there" {
+    assert page_install(.None, false, 0).main == "Install"
+    assert page_install(.Some("0.0.1"), false, 0).main == "Update"
+    assert page_install(.Some(APP_VERSION), false, 0).main == "Install again"
+    assert page_install(.Some("999.0"), false, 0).main == "Install the older one"
+}
+
+test "what outlives its parent is waited for" {
+    if std.os.target_os() == 2 {
+        provide { std.sys.Host, Win } {
+            // The window joins again when a removal is tried again: the job of the second time is inside the first.
+            let first = join_tree()?
+            let tree = join_tree()?
+            // cmd ends at once and leaves ping behind, as the uninstaller leaves its copy.
+            let child = launch(Start { line: "cmd /c start /b ping -n 4 127.0.0.1", folder: system_folder(), no_console: true })?
+            assert Win.wait(child, 20000) == 0
+            assert !is_alone(tree)
+            let turns: u64 = 0
+            while !is_alone(tree) {
+                Win.sleep(50)
+                turns += 1
+                assert turns < 600
+            }
+            assert turns > 10
+            for h in [child, tree, first] { let _ = Win.close(h) }
+        }
+    }
+}
+
+fn write_all(path: str, text: str) -> bool needs { std.sys.Fs } {
+    try {
+        std.sys.write_text(path, text)?
+        true
+    } catch { _ => false }
+}
+
+test "a private folder goes with everything in it, and a link in it leaves what it leads to" {
+    if std.os.target_os() == 2 {
+        provide { std.sys.Host, Win } {
+            let dir = private_dir()?
+            let path = dir.path.clone()
+            let outer = match move try_dir() {
+                .Ok(d) => move d
+                .Err(_) => {
+                    dir.close()
+                    assert false
+                    return
+                }
+            }
+            let kept = join(outer.path, "kept.txt")
+            assert write_all(kept, "here")
+            assert Win.make_folder(wide(join(path, "a"))[0..], .None) != 0
+            assert write_all(join(path, "a\\b.txt"), "12345")
+            // A junction needs no rights.
+            if try_launch(Start { line: "cmd /c mklink /j \"$path\\link\" \"${outer.path}\"", folder: path.clone(), no_console: true }) is .Ok(child) {
+                assert Win.wait(child, 20000) == 0
+                let _ = Win.close(child)
+            }
+            assert is_folder(join(path, "link"))
+            assert folder_size(path, { => false }) == 5
+            dir.close()
+            assert !is_folder(path)
+            assert Win.attributes(wide(kept)[0..]) != NO_ATTRIBUTES
+            outer.close()
+        }
+    }
+}
+
+test "a path is the same however it is written" {
+    if std.os.target_os() == 2 {
+        provide { std.sys.Host, Win } {
+            let s = system_folder()
+            assert real_path(s) != ""
+            assert real_path(s.upper()) == real_path(s.lower())
+            assert parent(real_path(join(s, "explorer.exe"))) == real_path(s)
+            assert real_path("C:\\no such folder") == ""
+        }
+    }
+}
+
+test "an icon is scaled down by the average of what lies under it" {
+    // Half of it is red and seen, half is green and not.
+    let from = Vec.new<u8>()
+    for i in 0u64..36 { for c in if i % 6 < 3 { [200u8, 0, 0, 255] } else { [0u8, 200, 0, 0] } { from.push(c) } }
+    let to = scaled(from[0..], 6, 4)
+    // 6 of the large one lie on 4 of the small one: one and a half on each.
+    let row: [u8; 16] = [200, 0, 0, 255, 200, 0, 0, 255, 0, 0, 0, 0, 0, 0, 0, 0]
+    for i in 0u64..64 { assert to[i] == row[i % 16] }
+    let flat = Vec.filled(256 * 256 * 4, 77u8)
+    let small = scaled(flat[0..], 256, 150)
+    for i in 0u64..150 * 150 * 4 { assert small[i] == 77 }
+}
+
+/// The picture of a page in both themes.
+fn page_shot(dir: str, icon: Vec<u8>, name: str, move about: About, news: [News], then: fn(mut State) -> ()) needs { ui.WindowHost, buk.Host, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    for dark in [true, false] {
+        let x = open_window(about.clone(), dark)?
+        x.k.framed = true
+        x.k.set_drawn(ICON_KEY, x.sh.upload_image(icon[0..], 64, 64))
+        if news.len > 0 {
+            x.key(.Enter)
+            for n in news { hear(mut x, n, x.s.about.data.clone()) }
+        }
+        then(mut x.s)
+        x.changed()
+        x.rest(300)
+        let _ = x.shot(dir, "$name-${if dark { "dark" } else { "light" }}")
+        x.close()
+    }
+}
+
+/// The page with a long name in the place of the app's.
+fn long_page(mut s: State, move p: Page) {
+    let long = "Northwind Lighting Designer Professional"
+    p.title = std.text.replace(p.title, APP_NAME, long)
+    p.text = std.text.replace(p.text, APP_NAME, long)
+    p.main = std.text.replace(p.main, APP_NAME, long)
+    p.note = std.text.replace(p.note, APP_NAME, long)
+    s.page = move p
+}
+
+test "pictures" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost, Win } {
+        let dir = std.sys.Env.var_non_empty("SETUP_SHOTS") ?? ""
+        let exe = std.sys.Env.var_non_empty("SETUP_ICONS") ?? ""
+        if dir == "" || exe == "" { return }
+        let program = Win.load_program(wide(exe)[0..], 0, 2)
+        let icon = load_icon(64, program)
+        assert icon.len() == 64 * 64 * 4
+        // Every size Windows asks for is there, and one it has no frame of.
+        for size in [16u64, 20, 24, 32, 40, 48, 96, 128, 150, 256] { assert load_icon(size, program).len() == size * size * 4 }
+        let nothing: Vec<News> = []
+        let new = About { bytes: 45 * MB }
+        page_shot(dir, icon, "1-install", new.clone(), nothing[0..], { mut _s => () })?
+        page_shot(dir, icon, "1-update", version("1.3.2"), nothing[0..], { mut _s => () })?
+        page_shot(dir, icon, "1-again", version(APP_VERSION), nothing[0..], { mut _s => () })?
+        page_shot(dir, icon, "2-waiting", version("1.3.2"), [News.Step { step: .Wait }][0..], { mut _s => () })?
+        let copying = [News.Step { step: .Copy }, News.Progress { done: 0.62 }]
+        page_shot(dir, icon, "2-installing", new.clone(), copying[0..], { mut _s => () })?
+        page_shot(dir, icon, "2-stays", new.clone(), copying[0..], { mut s =>
+            s.closing = true
+            s.page = page_work(s.task, s.step, true)
+        })?
+        page_shot(dir, icon, "3-done", new.clone(), [News.End { failure: .None }][0..], { mut _s => () })?
+        page_shot(dir, icon, "4-failed", version("1.3.2"), [failure(.Held { file: "C:\\x\\lumen-scenes.dll" })][0..], { mut _s => () })?
+        page_shot(dir, icon, "5-remove", with_data(), nothing[0..], { mut s => s.data_bytes = .Some(312 * MB) })?
+        page_shot(dir, icon, "5-remove-delete", with_data(), nothing[0..], { mut s =>
+            s.data_bytes = .Some(312 * MB)
+            s.choice = 1
+            s.ask()
+        })?
+        let plain = About { remove: true }
+        page_shot(dir, icon, "5-remove-no-data", plain.clone(), nothing[0..], { mut _s => () })?
+        page_shot(dir, icon, "5-removing", plain.clone(), [News.Step { step: .Remove }][0..], { mut _s => () })?
+        page_shot(dir, icon, "6-removed", plain.clone(), [News.End { failure: .None }][0..], { mut _s => () })?
+        page_shot(dir, icon, "6-removed-data", with_data(), [News.End { failure: .None }][0..], { mut _s => () })?
+        page_shot(dir, icon, "7-long-install", version("1.3.2"), nothing[0..], { mut s => long_page(mut s, page_install(.Some("12.10.3-beta.4"), true, 0)) })?
+        page_shot(dir, icon, "7-long-done", version("1.3.2"), [News.End { failure: .None }][0..], { mut s => long_page(mut s, page_installed(.Update)) })?
+        page_shot(dir, icon, "7-long-failed", version("1.3.2"), [failure(.Open)][0..], { mut s =>
+            long_page(mut s, page_failed(.Update, Failure { why: .Held { file: "Northwind.Lighting.Designer.Interop.Rendering.dll" }, log: .Some("x") }))
+        })?
+        page_shot(dir, icon, "7-longer-failed", version("1.3.2"), [failure(.Open)][0..], { mut s =>
+            long_page(mut s, page_failed(.Update, Failure { why: .Said { sentence: "The drivers of the lamps are being updated by Windows at the moment, and the setup can not go on before that is done. Restart the PC, then start this setup again." }, log: .Some("x") }))
+        })?
+    }
+}

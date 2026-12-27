@@ -1,0 +1,26 @@
+/// The window that installs and removes an app. build.ps1 builds a copy of this folder with the name, the version and
+/// the icon of the app in the places of the sample's.
+Package {
+    name: "setup"
+    version: "1.4.0"
+    entry: "setup.main"
+    windows: Windows {
+        icon: "app.ico"
+        product: "Lumen Setup"
+        description: "Lumen Setup"
+        company: "Northwind"
+    }
+    ffi: .Some { value: Ffi {
+        symbols: ["blood_win_wake_ui", "GetLastError", "CloseHandle", "SetDefaultDllDirectories", "FormatMessageW", "Sleep", "CreateFileW", "ReadFile", "WriteFile", "CopyFileW", "GetFileAttributesW", "GetFinalPathNameByHandleW", "FindFirstFileW", "FindNextFileW", "FindClose", "CreateDirectoryW", "RemoveDirectoryW", "DeleteFileW", "GetTempPathW", "GetDiskFreeSpaceExW", "ConvertStringSecurityDescriptorToSecurityDescriptorW", "LocalFree", "BCryptGenRandom", "SetHandleInformation", "GetEnvironmentVariableW", "SetEnvironmentVariableW", "CreateProcessW", "WaitForSingleObject", "GetExitCodeProcess", "GetCurrentProcess", "GetCurrentProcessId", "CreateJobObjectW", "AssignProcessToJobObject", "QueryInformationJobObject", "RegGetValueW", "LoadLibraryExW", "FindResourceW", "LoadResource", "LockResource", "SizeofResource", "RtlMoveMemory", "CreateIconFromResourceEx", "GetIconInfo", "DestroyIcon", "CreateCompatibleDC", "DeleteDC", "DeleteObject", "GetDIBits"]
+        windows: Link {
+            libs: ["user32", "gdi32", "advapi32", "bcrypt", "kernel32"]
+            ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"]
+        }
+    } }
+    deps: [
+        Dep { name: "buk", allow_ffi: true },
+        Dep { name: "buk.desktop", allow_ffi: true },
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] },
+        Dep { name: "ui.tokens", source: .Blood },
+    ]
+}

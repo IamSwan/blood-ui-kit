@@ -1,0 +1,115 @@
+/// How the window looks.
+namespace setup
+
+/// The place of the icon, in points; main.blood gives it a picture of as many pixels as the screen has there.
+const ICON: f32 = 64.0
+const ICON_KEY: u64 = 1
+
+fn draw(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
+    v.col("app", ui.Box { h: .Fill }) { mut v =>
+        buk.bar(k, mut v, buk.Bar { name: bar_text(s.about.remove) }, [], { _i => .Leave }) { mut _v => () }
+        match s.page.page {
+            .Ask => ask_page(s, k, mut v)
+            .Work => work_page(s, k, mut v)
+            .Done => end_page("done", s, k, mut v)
+            .Failed => end_page("failed", s, k, mut v)
+        }
+    }
+}
+
+priv fn ask_page(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
+    buk.screen(k, mut v, "ask", buk.Screen { escape: .Some(.Leave) }) { mut v =>
+        if s.asks_data() {
+            buk.head(k, mut v, buk.Head { title: s.page.title.clone(), sub: s.page.text.clone() }) { mut _v => () }
+            buk.stage(k, mut v, false) { mut v =>
+                // In the middle of the stage.
+                v.col("cards", ui.Box { h: .Fill, justify: .Center, pad: ui.Insets { left: 0.0, top: 12.0, right: 0.0, bottom: 12.0 } }) { mut v =>
+                    let cards = data_cards(s.data_bytes)
+                    buk.choice_cards(k, mut v, "data", buk.Choices { name: s.page.title.clone(), current: s.choice }, cards[0..], { i => .Chosen { i } })
+                }
+            }
+        } else { poster(s, k, mut v) }
+        buk.dock(k, mut v, buk.Dock { sheet: true }) { mut v =>
+            v.row("in", ui.Box { h: .Fill, gap: 24.0, align: .Center }) { mut v =>
+                v.col("switches", ui.Box { h: .Fill, justify: .Center }) { mut v =>
+                    if !s.about.remove {
+                        let all = switches()
+                        for i in 0..all.len() { buk.switch(k, mut v, "s$i", buk.Switch { text: all[i].text.clone(), checked: s.on[i] }, { on => .Switched { i, on } }) }
+                    }
+                }
+                actions(s, k, mut v)
+            }
+        }
+    }
+}
+
+priv fn work_page(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
+    buk.screen(k, mut v, "work", buk.Screen { escape: .Some(.Leave) }) { mut v =>
+        poster(s, k, mut v)
+        buk.dock(k, mut v, buk.Dock { sheet: true }) { mut v =>
+            v.col("in", ui.Box { h: .Fill, justify: .Center }) { mut v =>
+                buk.progress(k, mut v, "progress", buk.Progress { label: step_text(s.step), text: s.amount.clone(), value: s.progress, unknown: !(s.step is .Copy) })
+            }
+        }
+    }
+}
+
+priv fn end_page(key: str, s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
+    buk.screen(k, mut v, key, buk.Screen { escape: .Some(.Leave) }) { mut v =>
+        poster(s, k, mut v)
+        buk.dock(k, mut v, buk.Dock { sheet: true }) { mut v =>
+            v.row("in", ui.Box { h: .Fill, align: .Center, justify: .End }) { mut v => actions(s, k, mut v) }
+        }
+    }
+}
+
+priv fn actions(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
+    v.row("actions", ui.Box { w: .Hug, gap: buk.GAP, align: .Center }) { mut v =>
+        if s.page.other != "" { buk.button(k, mut v, "other", buk.Button { text: s.page.other.clone(), kind: .Quiet, on: .Sheet }, .Leave) }
+        k.start_here(v)
+        buk.button(k, mut v, "main", buk.Button { text: s.page.main.clone(), kind: .Main }, .Main)
+    }
+}
+
+/// The app: its icon, its name and what happens to it. The same place on every page.
+priv fn poster(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
+    let width = k.size.w - 2.0 * k.t.gutter
+    let high = k.size.h - buk.BAR - k.t.dock
+    let title = buk.paragraph_height(mut v, s.page.title, .H1, k.t.text_h1, width)
+    // Two lines for a long name.
+    let title_high = std.num.min(title, buk.paragraph_height(mut v, "a\nb", .H1, k.t.text_h1, width))
+    let words = title_high
+        + if s.page.text != "" { 2.0 + buk.paragraph_height(mut v, s.page.text, .Text, buk.TEXT_SUB, width) } else { 0.0 }
+        + if s.page.note != "" { 32.0 } else { 0.0 }
+    let place = ICON + 14.0
+    // Without the icon when a long name and a long error need its place.
+    let crowded = words + place > high - 8.0
+    // It stands still when the words under the name change, unless they need the room.
+    let top = if crowded { 0.0 } else { std.num.max(0.0, std.num.min(36.0, high - words - place - 16.0)) }
+    v.col("poster", ui.Box { h: .Fill, pad: ui.Insets { left: k.t.gutter, top, right: k.t.gutter, bottom: 0.0 } }) { mut v =>
+        if !crowded {
+            v.col("icon", ui.Box { h: .Fixed { pt: place } }) { mut v =>
+                let image = k.image_of(.Drawn { key: ICON_KEY }, ICON, ICON, false)
+                if !image.is_none() {
+                    v.image("image", ui.Size { w: ICON, h: ICON }, image)
+                    v.decorative()
+                }
+            }
+        }
+        let clip = v.style(ui.Style { clip_children: true })
+        v.col("name", ui.Box { h: .Fixed { pt: title_high }, style: clip }) { mut v => buk.paragraph(mut v, "text", s.page.title, .H1, k.t.text_h1, k.t.ink, width) }
+        v.describe_heading()
+        if s.page.text != "" {
+            v.spacer("gap", .Fixed { pt: 1.0 }, .Fixed { pt: 2.0 })
+            buk.paragraph(mut v, "text", s.page.text, .Text, buk.TEXT_SUB, k.t.soft, width)
+            v.describe_live_polite()
+        }
+        if s.page.note != "" {
+            v.row("note", ui.Box { h: .Fixed { pt: 32.0 }, gap: 5.0, align: .Center, pad: ui.Insets { left: 0.0, top: 8.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                buk.label(k, mut v, "text", s.page.note)
+                v.describe_live_polite()
+                if s.page.link != "" { buk.link(k, mut v, "link", s.page.link, true, .Log) }
+            }
+        }
+    }
+}

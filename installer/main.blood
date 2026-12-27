@@ -1,0 +1,215 @@
+/// The window people see when they install or remove the app. Inno Setup does the work behind it: this exe carries its
+/// setup and runs it silently. Without one it is the `uninstall.exe` in the folder of the app. docs/INSTALLER.md says how
+/// an app uses it.
+namespace setup
+
+/// What the program returns; docs/INSTALLER.md lists them for scripts.
+const CODE_DONE: u8 = 0
+const CODE_FAILED: u8 = 1
+const CODE_UNKNOWN_ARGUMENT: u8 = 2
+/// The window for this app is open already.
+const CODE_BUSY: u8 = 3
+/// Removed, but some of the data is still there.
+const CODE_DATA_LEFT: u8 = 4
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.sys.Threads.Live, ui.WindowHost, buk.Host, buk.Frame, buk.desktop.Sys, Win } {
+        if std.os.target_os() != 2 {
+            std.sys.Stdio.eprintln("The installer is for Windows.")
+            return CODE_FAILED
+        }
+        // What is loaded from here on comes from System32 only; build.ps1 says the same for what came before.
+        let _ = Win.dll_folders(0x800)
+        let given = std.os.args()
+        match read_args(given[0..]) {
+            .Err(unknown) => {
+                std.sys.Stdio.eprintln("$unknown is not an argument of this program")
+                CODE_UNKNOWN_ARGUMENT
+            }
+            .Ok(args) => run(given[0..], args)
+        }
+    }
+}
+
+priv fn run(given: [str], args: Args) -> u8 needs { std.sys.Host, std.sys.Threads, ui.WindowHost, buk.Host, buk.Frame, buk.desktop.Sys, Win } {
+    let remove = args.remove || package() is .None
+    let installed = find_installed()
+    let own = buk.desktop.current_exe() ?? ""
+    // In the folder that is to go, however that is written: with other capitals or a short name.
+    if installed is .Some(there) {
+        let folder = real_path(there.dir)
+        if folder != "" && parent(real_path(own)) == folder {
+            let moved = try {
+                start_copy(own, given)?
+                true
+            } catch { Refused { .. } => false }
+            if moved { return CODE_DONE }
+        }
+    }
+    if args.moved is .Some(handle) { keep_copy(handle) }
+    let code = try {
+        if args.silent { silent(remove, args, installed)? } else { if open(remove, args, installed)? { CODE_DONE } else { CODE_FAILED } }
+    } catch {
+        buk.desktop.Error { what, code } => {
+            std.sys.Stdio.eprintln("$what ($code)")
+            CODE_FAILED
+        }
+        std.sys.IoError { .. } => CODE_FAILED
+    }
+    if args.moved is .Some(handle) { delete_copy(handle) }
+    code
+}
+
+/// One window for an app, whether it installs or removes.
+priv fn lock_name() -> str { "$APP_ID.setup" }
+
+priv fn silent(remove: bool, args: Args, installed: Option<Installed>) -> u8 needs { std.sys.Host, buk.desktop.Sys, Win } fails { buk.desktop.Error } {
+    let .Some(guard) = move buk.desktop.acquire(lock_name())? else { return CODE_BUSY }
+    let job: Job = if remove { .Remove { delete_data: args.delete_data } } else {
+        let tasks = if args.tasks is .Some(t) { t.clone() } else if installed is .Some(there) { std.text.join(there.tasks, ",") } else {
+            let on = Vec.new<str>()
+            for s in switches() { if s.on { on.push(s.task.clone()) } }
+            std.text.join(on, ",")
+        }
+        .Install { tasks }
+    }
+    let end = run_job(job, args.log, { _news => () })
+    guard.close()
+    if end is .Some(failure) {
+        std.sys.Stdio.eprintln("${failure.why}")
+        return CODE_FAILED
+    }
+    if remove && args.delete_data && data_folder() is .Some(_) { CODE_DATA_LEFT } else { CODE_DONE }
+}
+
+/// What the threads told since the last turn.
+struct Heard {
+    news: Vec<News> = []
+    bytes: Option<u64> = .None
+    /// The window has closed: nobody waits for the count.
+    over: bool = false
+}
+
+priv linear struct Worker { job: Job, log: Option<str>, heard: std.sync.Shared<std.sync.Mutex<Heard>> }
+
+priv fn do_work(move w: Worker) needs { Win } {
+    let Worker { job, log, heard } = move w
+    let end = run_job(job, log, { news =>
+        heard.with_mutex { mut h => h.news.push(news.clone()) }
+        Win.wake_ui()
+    })
+    heard.with_mutex { mut h => h.news.push(.End { failure: end.clone() }) }
+    Win.wake_ui()
+    std.sync.Shared.release_mutex(move heard)
+}
+
+priv linear struct Counter { folder: str, heard: std.sync.Shared<std.sync.Mutex<Heard>> }
+
+priv fn do_count(move c: Counter) needs { Win } {
+    let Counter { folder, heard } = move c
+    let bytes = folder_size(folder, { => heard.with_mutex { mut h => h.over } })
+    heard.with_mutex { mut h => h.bytes = .Some(bytes) }
+    Win.wake_ui()
+    std.sync.Shared.release_mutex(move heard)
+}
+
+/// Waits for a thread that has ended or is about to.
+priv fn done_with(move t: Option<std.sys.Thread<()>>) {
+    if move t is .Some(t) { std.sys.Thread.join(move t) }
+}
+
+priv fn work_beside(move w: Worker) -> Option<std.sys.Thread<()>> needs { std.sys.Threads, Win } {
+    match std.sys.Thread.spawn(move w, std.sys.Thread.Options { name: .Some("setup-work") }, { move w => do_work(move w) }) {
+        .Ok(t) => .Some(move t)
+        .Err(e) => {
+            let std.sys.Thread.SpawnError { arg, .. } = move e
+            let Worker { heard, .. } = move arg
+            heard.with_mutex { mut h => h.news.push(.End { failure: .Some(Failure { why: .Stopped }) }) }
+            std.sync.Shared.release_mutex(move heard)
+            .None
+        }
+    }
+}
+
+priv fn count_beside(move c: Counter) -> Option<std.sys.Thread<()>> needs { std.sys.Threads, Win } {
+    match std.sys.Thread.spawn(move c, std.sys.Thread.Options { name: .Some("setup-count") }, { move c => do_count(move c) }) {
+        .Ok(t) => .Some(move t)
+        // The cards then say no size.
+        .Err(e) => {
+            let std.sys.Thread.SpawnError { arg, .. } = move e
+            let Counter { heard, .. } = move arg
+            std.sync.Shared.release_mutex(move heard)
+            .None
+        }
+    }
+}
+
+/// The window asks before it closes: while it works it stays.
+priv fn stay(mut _s: State, mut k: buk.Kit<Do>, mut _w: ui.Window) { k.asks_close = true }
+
+priv fn open(remove: bool, args: Args, installed: Option<Installed>) -> bool needs { std.sys.Host, std.sys.Threads, ui.WindowHost, buk.Host, buk.Frame, buk.desktop.Sys, Win } fails { buk.desktop.Error, std.sys.IoError } {
+    // The one that is open comes to the front.
+    let .Some(guard) = move buk.desktop.acquire_with_signal(lock_name())? else { return true }
+    defer guard.close()
+    guard.listen()?
+    let exe = if installed is .Some(there) { there.exe() } else { "" }
+    let runs = exe != "" && in_use(exe)
+    let s = State.new(move About { remove, installed: installed.clone(), bytes: app_bytes(), tasks: args.tasks.clone(), data: data_folder(), delete_data: args.delete_data }, runs)
+    let heard = std.sync.Shared.new_mutex(Heard {})
+    let worker: Option<std.sys.Thread<()>> = .None
+    let counter: Option<std.sys.Thread<()>> = .None
+    // The size on the cards comes later: a large folder takes a while.
+    if s.asks_data() { if s.about.data is .Some(folder) {
+        done_with(std.mem.replace(mut counter, count_beside(move Counter { folder: folder.clone(), heard: heard.share() })))
+    } }
+    let icon = ui.ImageId.none()
+    let icon_px: u32 = 0
+    let ran: Result<bool, std.sys.IoError> = try { Result.Ok(buk.run(buk.Look { title: bar_text(remove), fixed: true }, mut s, stay, { mut s, mut k, mut w, mut c =>
+        if k.close_asked() { c.send(.App(.Leave)) }
+        if guard.launched() { buk.desktop.focus_own_window() }
+        // Made for this scale, so that it is sharp.
+        for want in k.wanted() {
+            if want.key == ICON_KEY && want.w != icon_px {
+                icon_px = want.w
+                let px = load_icon(want.w.to_u64())
+                if px.len() > 0 {
+                    if icon.is_none() { icon = w.upload_image(px[0..], want.w.to_u64(), want.w.to_u64()) } else { icon = w.replace_image(icon, px[0..], want.w.to_u64(), want.w.to_u64()) }
+                    k.set_drawn(ICON_KEY, icon)
+                    c.send(.Kit(.Nothing))
+                }
+            }
+        }
+        let now = heard.with_mutex { mut h => std.mem.replace(mut h, Heard {}) }
+        if now.bytes is .Some(bytes) { c.send(.App(.Counted { bytes })) }
+        for news in now.news {
+            let left: Option<str> = if news is .End { .. } { data_folder() } else { .None }
+            c.send(.App(.Told { news: news.clone(), left }))
+        }
+        if s.page.page is .Ask && exe != "" {
+            let on = in_use(exe)
+            if on != s.running { c.send(.App(.Running { on })) }
+        }
+        let wants = std.mem.replace(mut s.wants, [])
+        for want in wants {
+            match want {
+                .Begin { job } => done_with(std.mem.replace(mut worker, work_beside(move Worker { job: job.clone(), log: args.log.clone(), heard: heard.share() })))
+                .StartApp => if start_installed() is .Some(why) { c.send(.App(.Trouble { text: not_started(why) })) } else { c.quit() }
+                .ShowLog { file } => try { show_file(file)? } catch { Refused { code } => c.send(.App(.Trouble { text: reason(code) })) }
+            }
+        }
+    }, draw, { mut s, mut k, move do, mut c => update(mut s, mut k, move do, mut c) })?) } catch { e => Result.Err(e) }
+    heard.with_mutex { mut h => h.over = true }
+    done_with(move worker)
+    done_with(move counter)
+    std.sync.Shared.release_mutex(move heard)
+    ran?
+}
+
+/// Why the app that was just installed did not start.
+priv fn start_installed() -> Option<str> needs { Win, buk.desktop.Sys } {
+    let .Some(there) = find_installed() else { return .Some(reason(FILE_NOT_FOUND)) }
+    try {
+        start_app(there)?
+        .None
+    } catch { Refused { code } => .Some(reason(code)) }
+}

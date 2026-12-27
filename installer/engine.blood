@@ -1,0 +1,258 @@
+/// Runs Inno Setup without its window and tells what it does.
+namespace setup
+
+@derive(Copy, Eq, Show)
+enum Step {
+    Prepare
+    /// The running app finishes its work.
+    Wait
+    Copy
+    Finish
+    Remove
+    Data
+}
+
+@derive(Eq, Show)
+enum Why {
+    /// The app did not end.
+    Open
+    /// Another program holds this file.
+    Held { file: str }
+    /// A sentence of the app's own script.
+    Said { sentence: str }
+    NoRoom
+    /// Windows did not let the package start.
+    Blocked { reason: str }
+    Stopped
+    /// There is nothing to remove.
+    Missing
+}
+
+@derive(Eq, Show)
+struct Failure { why: Why, log: Option<str> = .None }
+
+@derive(Eq, Show)
+enum News {
+    Step { step: Step }
+    /// From 0 to 1.
+    Progress { done: f32 }
+    /// None: it went well.
+    End { failure: Option<Failure> }
+}
+
+@derive(Eq, Show)
+enum Job {
+    /// The switches that are on, for `/TASKS=`.
+    Install { tasks: str }
+    Remove { delete_data: bool }
+}
+
+/// Windows said no in a step.
+fn why_of(r: Refused) -> Why needs { Win } { if r.code == DISK_FULL || r.code == 39 { .NoRoom } else { .Blocked { reason: reason(r.code) } } }
+
+/// Does the job on the thread of the caller: None, or why not. The log goes to `log`; without it, there is one only
+/// after a failure.
+fn run_job(job: Job, log: Option<str>, tell: |News| -> ()) -> Option<Failure> needs { Win } {
+    tell(.Step { step: .Prepare })
+    let dir = match move try_dir() {
+        .Ok(d) => move d
+        .Err(r) => { return .Some(Failure { why: why_of(r) }) }
+    }
+    let written = if log is .Some(l) { l.clone() } else { join(dir.path, "log.txt") }
+    let end = work(job, dir.path, written, tell)
+    let out: Option<Failure> = .None
+    if end is .Some(why) {
+        let kept: Option<str> = .Some(written.clone())
+        if log is .None {
+            let copy = join(temp_folder(), "$APP_ID setup log.txt")
+            // Without one it did not come as far as a log.
+            kept = if Win.copy_file(wide(written)[0..], wide(copy)[0..], 0) != 0 { .Some(copy) } else { .None }
+        }
+        out = .Some(Failure { why: why.clone(), log: kept })
+    }
+    dir.close()
+    out
+}
+
+priv fn work(job: Job, dir: str, log: str, tell: |News| -> ()) -> Option<Why> needs { Win } {
+    try {
+        let said = join(dir, "said")
+        // New and empty.
+        let file = Win.open_file(wide(said)[0..], GENERIC_WRITE, SHARE_ALL, 0, 1, 0x80, 0)
+        if file == NO_HANDLE { fail refused() }
+        let _ = Win.close(file)
+        let args: Vec<str> = ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG=$log", "/WINDOWFILE=$said"]
+        let program = ""
+        match job {
+            .Install { tasks } => {
+                let .Some(p) = package() else { return .Some(.Stopped) }
+                program = join(dir, "package.exe")
+                p.save(program)?
+                args.push("/TASKS=$tasks")
+            }
+            .Remove { delete_data } => {
+                let .Some(there) = find_installed() else { return .Some(.Missing) }
+                program = there.uninstaller.clone()
+                if delete_data { args.push("/DELETEDATA") }
+            }
+        }
+        let removes = job is .Remove { .. }
+        // The uninstaller goes on in a copy of itself, and ends before that one has deleted everything.
+        let tree: u64 = if removes { join_tree()? } else { 0 }
+        let start = Start { line: buk.desktop.command_line(program, args[0..]), folder: dir.clone() }
+        // The uninstaller leaves that copy in its temporary folder: that is this one, which goes.
+        let child = match if removes { with_temp(dir, start) } else { try_launch(start) } {
+            .Ok(c) => c
+            .Err(r) => {
+                if tree != 0 { let _ = Win.close(tree) }
+                fail r
+            }
+        }
+        let (ended_well, why) = follow(child, tree, said, tell)?
+        if removes {
+            // Its entry is what Windows lists.
+            if find_installed() is .None { return .None }
+        } else if ended_well { return .None }
+        if why is .Some(w) { return .Some(w.clone()) }
+        if !removes && free_room(app_folder(APP_DIR)) < app_bytes() { .Some(.NoRoom) } else { .Some(.Stopped) }
+    } catch { Refused { code } => .Some(why_of(Refused { code })) }
+}
+
+priv fn try_dir() -> Result<PrivateDir, Refused> needs { Win } { try { Result.Ok(private_dir()?) } catch { Refused { code } => Result.Err(Refused { code }) } }
+
+priv fn try_launch(s: Start) -> Result<u64, Refused> needs { Win } { try { Result.Ok(launch(s)?) } catch { Refused { code } => Result.Err(Refused { code }) } }
+
+/// Starts a program whose temporary folder is `dir`.
+priv fn with_temp(dir: str, s: Start) -> Result<u64, Refused> needs { Win } {
+    let (temp, tmp) = (variable("TEMP"), variable("TMP"))
+    set_variable("TEMP", .Some(dir.clone()))
+    set_variable("TMP", .Some(dir.clone()))
+    let child = try_launch(s)
+    set_variable("TEMP", temp)
+    set_variable("TMP", tmp)
+    child
+}
+
+/// Tells what window.iss writes until the program has ended: whether it ended well, and why not if it said so. Closes both
+/// handles.
+priv fn follow(child: u64, tree: u64, said: str, tell: |News| -> ()) -> (bool, Option<Why>) needs { Win } fails { Refused } {
+    let file = Win.open_file(wide(said)[0..], GENERIC_READ, SHARE_ALL, 0, OPEN_EXISTING, 0x80, 0)
+    let trouble: Option<Refused> = if file == NO_HANDLE { .Some(refused()) } else { .None }
+    let why: Option<Why> = .None
+    let rest = Vec.new<u8>()
+    let chunk = Vec.filled(4096, 0u8)
+    let code: u32 = 1
+    while trouble is .None {
+        // Asked first, so that the last lines are read after the end.
+        let ended = Win.wait(child, 0) == 0
+        let alone = tree == 0 || is_alone(tree)
+        loop {
+            let n: u32 = 0
+            if Win.read_file(file, mut chunk[0..], 4096, mut n, 0) == 0 {
+                trouble = .Some(refused())
+                break
+            }
+            if n == 0 { break }
+            for i in 0..n.to_u64() {
+                if chunk[i] != 10 {
+                    rest.push(chunk[i])
+                    continue
+                }
+                match read_line(std.text.from_utf8_lossy(rest[0..])) {
+                    .News { news } => tell(news)
+                    .Why { why: w } => why = .Some(w)
+                    .Other => ()
+                }
+                rest.clear()
+            }
+        }
+        if ended && alone {
+            let _ = Win.exit_code(child, mut code)
+            break
+        }
+        Win.sleep(50)
+    }
+    if file != NO_HANDLE { let _ = Win.close(file) }
+    let _ = Win.close(child)
+    if tree != 0 { let _ = Win.close(tree) }
+    if trouble is .Some(r) { fail r }
+    (code == 0, why)
+}
+
+@derive(Eq, Show)
+enum Line {
+    News { news: News }
+    Why { why: Why }
+    Other
+}
+
+/// A line of window.iss.
+fn read_line(line: str) -> Line {
+    let cut: u64 = 0
+    while cut < line.len() && line.byte(cut) != 32 { cut += 1 }
+    let word = line[0..cut]
+    let rest = if cut < line.len() { line[cut + 1..line.len()].clone() } else { "" }
+    if word == "step" {
+        return match rest {
+            "wait" => .News { news: .Step { step: .Wait } }
+            "copy" => .News { news: .Step { step: .Copy } }
+            "finish" => .News { news: .Step { step: .Finish } }
+            "remove" => .News { news: .Step { step: .Remove } }
+            "data" => .News { news: .Step { step: .Data } }
+            _ => .Other
+        }
+    }
+    if word == "progress" {
+        if number(rest) is .Some(n) { return .News { news: .Progress { done: std.num.min(1000, n).to_f32() / 1000.0 } } }
+        return .Other
+    }
+    if word == "open" { return .Why { why: .Open } }
+    if word == "held" { return .Why { why: .Held { file: rest } } }
+    if word == "say" { return .Why { why: .Said { sentence: rest } } }
+    .Other
+}
+
+/// The whole number a text is.
+fn number(text: str) -> Option<u64> {
+    if text.len() == 0 || text.len() > 19 { return .None }
+    let n: u64 = 0
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        if c < 48 || c > 57 { return .None }
+        n = n * 10 + (c - 48).to_u64()
+    }
+    .Some(n)
+}
+
+/// A job of Windows with this program in it, and so everything it starts from then on. What is started is in the job from
+/// its first moment, and so is what it starts at once. Put there after its start, it would have time to start something
+/// that stays outside.
+fn join_tree() -> u64 needs { Win } fails { Refused } {
+    let job = Win.make_job(0, 0)
+    if job == 0 { fail refused() }
+    if Win.join_job(job, Win.this_process()) == 0 {
+        let why = refused()
+        let _ = Win.close(job)
+        fail why
+    }
+    job
+}
+
+/// Nothing but this program is left in it.
+fn is_alone(tree: u64) -> bool needs { Win } {
+    let about = Vec.filled(48, 0u8)
+    // How many processes are in it now.
+    Win.ask_job(tree, 1, mut about[0..], 48, 0) != 0 && get_u32(about[0..], 40) <= 1
+}
+
+/// The app that was just installed.
+fn start_app(there: Installed) needs { Win, buk.desktop.Sys } fails { Refused } {
+    buk.desktop.allow_any_foreground()
+    launch_free(Start { line: buk.desktop.command_line(there.exe(), []), folder: there.dir.clone() })?
+}
+
+/// Opens the folder of a file with the file selected.
+fn show_file(file: str) needs { Win } fails { Refused } {
+    // The explorer wants its quotes right there; a file name has none.
+    launch_free(Start { line: "\"${join(system_folder(), "explorer.exe")}\" /select,\"$file\"", folder: system_folder() })?
+}
