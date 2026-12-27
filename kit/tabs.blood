@@ -96,11 +96,13 @@ pub fn tab_bar<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, b: buk.TabBar, tabs
     let stop = if b.current >= 0 && b.current < tabs.len.to_i64() { b.current } else { 0 }
     for i in 0..tabs.len {
         let at = i.to_i64()
-        spot(mut v, "at$i", spots[i]) { mut v => tab(k, mut v, tabs[i], spots[i].w, at == b.current, at != stop, picked(at)) }
-        let ways: [(ui.KeyIn, i64); 4] = [(.Left, at - 1), (.Right, at + 1), (.Home, 0), (.End, tabs.len.to_i64() - 1)]
-        for n in 0u64..4 {
-            let (code, to) = ways[n]
-            v.on_key(code, ui.Mods {}, if to >= 0 && to < tabs.len.to_i64() { .Kit(.Focus { id: id.child("at$to").child("tab") }) } else { .Kit(.Nothing) })
+        spot(mut v, "at$i", spots[i]) { mut v =>
+            tab(k, mut v, tabs[i], spots[i].w, at == b.current, at != stop, picked(at))
+            let ways: [(ui.KeyIn, i64); 4] = [(.Left, at - 1), (.Right, at + 1), (.Home, 0), (.End, tabs.len.to_i64() - 1)]
+            for n in 0u64..4 {
+                let (code, to) = ways[n]
+                v.on_key(code, ui.Mods {}, if to >= 0 && to < tabs.len.to_i64() { .Kit(.Focus { id: id.child("at$to").child("tab") }) } else { .Kit(.Nothing) })
+            }
         }
     }
     v.end(move row)
@@ -140,15 +142,29 @@ priv fn tab<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, b: buk.Tab, w: f32, he
     let lit = lit(mut v, "tab", true, false)
     let on = v.spring("on", if here { 1.0 } else { 0.0 }, buk.FAST)
     let rest = t.tone.with_alpha(0.0).mix_srgb(t.tone, lit * 0.55)
-    let style = v.style(ui.Style { bg: .Some(rest.mix_srgb(t.tone.mix_srgb(t.tone_2, lit), on)), radius: buk.RADIUS_CONTROL })
+    // In a theme with a colour for what is chosen the tab has that, and all on it is in one colour.
+    let own = t.main != t.ink
+    let fill = if own { t.main.mix_srgb(t.page.mix_srgb(t.main, 0.86), lit) } else { t.tone.mix_srgb(t.tone_2, lit) }
+    let style = v.style(ui.Style { bg: .Some(rest.mix_srgb(fill, on)), radius: buk.RADIUS_CONTROL })
+    let calm = standing_ink(t, b.standing, t.soft.mix_srgb(t.ink, std.num.max(lit, if own { 0.0 } else { on })))
+    let ink = if own { calm.mix_srgb(t.on_main, on) } else { calm }
+    let mark = b.dot
+    if b.dot is .Some(colour) { if own && here && !apart(colour, t.main) { mark = .Some(t.on_main) } }
     let room = w - 2.0 * TAB_PAD - if b.dot is .Some(_) { DOT_SIZE + 8.0 } else { 0.0 }
     let cut = std.f32.ceil(v.measure_text(b.text, buk.font(.Title, buk.TEXT_BODY))) > room + 0.5
     let box = ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: TAB_HIGH }, gap: 8.0, align: .Center, style, pad: ui.Insets.xy(TAB_PAD, 0.0) }
     control(k, mut v, "tab", b.text, box, buk.Ways { tip: if cut { b.text.clone() } else { "" }, skip, ring_offset: 0.0 }, move msg) { mut v =>
-        state_dot(mut v, "dot", b.dot, b.standing)
-        words_cut(mut v, "text", b.text, if here { .Title } else { .Strong }, buk.TEXT_BODY, standing_ink(t, b.standing, t.soft.mix_srgb(t.ink, std.num.max(lit, on))))
+        state_dot(mut v, "dot", mark, b.standing)
+        words_cut(mut v, "text", b.text, if here { .Title } else { .Strong }, buk.TEXT_BODY, ink)
     }
     v.describe_radio(here)
+}
+
+/// Whether a dot is seen on a fill: twice as light, or half.
+priv fn apart(a: ui.Color, b: ui.Color) -> bool {
+    let x = 0.2126 * a.r + 0.7152 * a.g + 0.0722 * a.b + 0.05
+    let y = 0.2126 * b.r + 0.7152 * b.g + 0.0722 * b.b + 0.05
+    x > 2.0 * y || y > 2.0 * x
 }
 
 /// The colour of words that say how something stands; `calm` when there is nothing to say.

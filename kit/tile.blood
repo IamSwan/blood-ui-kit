@@ -42,21 +42,25 @@ pub fn tile<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, t: buk.Tile,
 
 fn tile_open<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, t: buk.Tile, size: ui.Size, move picked: Option<M>) -> (ui.Group, ui.Group, ui.Group) {
     let on = v.spring("$key-lit", if t.lit { 1.0 } else { 0.0 }, buk.FAST)
-    let style = v.style(ui.Style { bg: .Some(k.t.sheet), radius: buk.RADIUS_CARD, clip_children: true })
+    let style = v.style(ui.Style { bg: .Some(k.t.sheet), radius: buk.RADIUS_CARD })
     let g = v.open_stack(key, ui.Box { w: .Fixed { pt: size.w }, h: .Fixed { pt: size.h }, style })
-    let ring = standing_ink(k.t, t.standing, k.t.sheet).mix_srgb(k.t.main, on)
-    if on > 0.0 || !(t.standing is .Calm) {
-        let _ = v.paint_rect(ui.PaintRect {
-            at: ui.Rect { x: 0.0, y: 0.0, w: size.w, h: size.h }
-            fill: ui.Color.clear(), radius: buk.RADIUS_CARD, border_w: 2.0, border_color: ring
-        })
-    }
+    tile_ring(k, mut v, t.standing, on, size.w, size.h)
     tile_head(k, mut v, t, size.w, on, move picked)
     let r = tile_inside(ui.Rect { x: 0.0, y: 0.0, w: size.w, h: size.h })
     let place = v.open_stack("place", ui.Box { w: .Fixed { pt: r.x + r.w }, h: .Fixed { pt: r.y + r.h }, pad: ui.Insets { left: r.x, top: r.y, right: 0.0, bottom: 0.0 } })
     let clip = v.style(ui.Style { clip_children: true })
     let inner = v.open_stack("body", ui.Box { w: .Fixed { pt: r.w }, h: .Fixed { pt: r.h }, style: clip })
     (move g, move place, move inner)
+}
+
+/// The ring says where the input goes, or else that the tile waits. What has ended is quieter: nobody has to hurry.
+priv fn tile_ring<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, s: buk.Standing, on: f32, w: f32, h: f32) {
+    if on <= 0.0 && s is .Calm { return }
+    let rest = match s { .Calm => k.t.sheet, .Waits => k.t.warn, .Ended => k.t.sheet.mix_srgb(k.t.wrong, 0.5) }
+    let _ = v.paint_rect(ui.PaintRect {
+        at: ui.Rect { x: 0.0, y: 0.0, w, h }, fill: ui.Color.clear()
+        radius: buk.RADIUS_CARD, border_w: 2.0, border_color: rest.mix_srgb(k.t.main, on)
+    })
 }
 
 /// The fill under the pointer stands 4 inside the tile.
@@ -112,12 +116,7 @@ pub fn tile_fold<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, t: buk.
     let room = size.w - 2.0 * TILE_SIDE
     let name = tile_name(t)
     control(k, mut v, key, name, box, buk.Ways { tip: if tile_wide(mut v, t) > room + 0.5 { name.clone() } else { "" }, radius: buk.RADIUS_CARD, ring_offset: -2.0 }, move picked) { mut v =>
-        if on > 0.0 || !(t.standing is .Calm) {
-            let _ = v.paint_rect(ui.PaintRect {
-                at: ui.Rect { x: 0.0, y: 0.0, w: size.w, h: TILE_FOLD }
-                fill: ui.Color.clear(), radius: buk.RADIUS_CARD, border_w: 2.0, border_color: standing_ink(k.t, t.standing, k.t.sheet).mix_srgb(k.t.main, on)
-            })
-        }
+        tile_ring(k, mut v, t.standing, on, size.w, TILE_FOLD)
         // The notes of folded tiles under each other begin at one place.
         tile_words(k, mut v, t, room, std.num.min(140.0, room * 0.4), k.t.soft.mix_srgb(k.t.ink, std.num.max(on, lit)))
     }

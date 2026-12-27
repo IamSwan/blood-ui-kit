@@ -8,12 +8,17 @@ pub struct KeyLine { key: str = "", text: str = "" }
 /// Off the edges of the window, and how high a line of keys and a row to pick are.
 priv const SHEET_EDGE: f32 = 10.0
 priv const SHEET_PAD: f32 = 12.0
+/// The widest the sheet of keys gets.
+priv const SHEET_WIDE: f32 = 1240.0
 priv const KEY_ROW: f32 = 34.0
 priv const PICK_LINE: f32 = 42.0
 priv const FOOT_LINE: f32 = 30.0
 
 /// The fill of a key cap on `pop`, and on a row of it under the pointer.
 priv fn pop_cap(t: buk.Tokens, lit: f32) -> ui.Color { t.pop_tone.mix_srgb(if t.dark { t.lifted_2 } else { t.tone_2 }, lit) }
+
+/// The rows end before the bar when they scroll, as in a list.
+priv fn beside_bar(scrolls: bool) -> ui.Insets { ui.Insets { left: 0.0, top: 0.0, right: if scrolls { 14.0 } else { 0.0 }, bottom: 0.0 } }
 
 /// The card of an overlay. Only the card takes the pointer: the page under the rest of the window goes on.
 @inline
@@ -47,20 +52,21 @@ pub fn key_sheet<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, title: 
         cap = std.num.max(cap, cap_wide(mut v, lines[i].key))
         words = std.num.max(words, std.f32.ceil(v.measure_text(lines[i].text, buk.font(.Text, buk.TEXT_BODY))))
     }
-    // Its cap, 12 between and 8 around, or what the window has.
-    let least = cap + words + 28.0
-    let wide = std.num.min(k.size.w - 2.0 * SHEET_EDGE, 4.0 * least + 260.0)
+    // Its cap, 12 between and around.
+    let least = cap + words + 36.0
+    let wide = std.num.min(k.size.w - 2.0 * SHEET_EDGE, SHEET_WIDE)
     let inner = wide - 2.0 * SHEET_PAD
     let count = lines.len.to_i64()
     let columns = std.num.max(1i64, std.num.min(std.num.min(4i64, count), std.f32.floor((inner + buk.GAP) / (least + buk.GAP)).to_i64()))
     let rows = (count + columns - 1) / columns
     let head: f32 = if title == "" { 0.0 } else { 40.0 }
-    let most = k.size.h - buk.STATUS - SHEET_EDGE
-    let high = std.num.max(0.0, std.num.min(most, rows.to_f32() * KEY_ROW + head + 2.0 * SHEET_PAD))
-    let at = ui.Rect { x: std.f32.floor((k.size.w - wide) / 2.0), y: k.size.h - buk.STATUS - high, w: wide, h: high }
+    let under = buk.STATUS + buk.GAP
+    let all = rows.to_f32() * KEY_ROW + head + 2.0 * SHEET_PAD
+    let high = std.num.max(0.0, std.num.min(k.size.h - under - SHEET_EDGE, all))
+    let at = ui.Rect { x: std.f32.floor((k.size.w - wide) / 2.0), y: k.size.h - under - high, w: wide, h: high }
     sheet_card(k, mut v, key, title, at) { mut v =>
         if title != "" { sheet_title(k, mut v, title) }
-        scroll(k, mut v, "lines", buk.Scroll { on: .Pop }) { mut v =>
+        scroll(k, mut v, "lines", buk.Scroll { on: .Pop, pad: beside_bar(high < all) }) { mut v =>
             v.row("columns", ui.Box { gap: buk.GAP }) { mut v =>
                 for c in 0..columns {
                     v.col("c$c", ui.Box {}) { mut v =>
@@ -77,7 +83,7 @@ priv fn key_line<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, i: i64, l: buk.Ke
     let key = "k$i"
     let lit = lit(mut v, key, true, false)
     let style = v.style(ui.Style { bg: .Some(t.pop_tone.with_alpha(0.0).mix_srgb(t.pop_tone, lit)), radius: buk.RADIUS_CONTROL })
-    let box = ui.Box { h: .Fixed { pt: KEY_ROW }, gap: 12.0, align: .Center, style, pad: ui.Insets.xy(8.0, 0.0) }
+    let box = ui.Box { h: .Fixed { pt: KEY_ROW }, gap: 12.0, align: .Center, style, pad: ui.Insets.xy(SHEET_PAD, 0.0) }
     control(k, mut v, key, "${l.text}, ${l.key}", box, buk.Ways { ring_offset: -2.0 }, move msg) { mut v =>
         v.row("key", ui.Box { w: .Fixed { pt: wide } }) { mut v => if l.key != "" { cap(mut v, "cap", l.key, pop_cap(t, lit), t.ink) } }
         words_cut(mut v, "text", l.text, .Text, buk.TEXT_BODY, t.ink)
@@ -116,13 +122,14 @@ pub fn chooser<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, c: buk.Ch
     let lines = if foot.len() == 0 { 0u64 } else { foot[foot.len() - 1].1 + 1 }
     let under: f32 = if lines == 0 { 0.0 } else { 8.0 + lines.to_f32() * FOOT_LINE }
     let head: f32 = if c.title == "" { 0.0 } else { 40.0 }
-    let high = std.num.min(k.size.h - 2.0 * SHEET_EDGE, head + rows.len.to_f32() * PICK_LINE + under + 2.0 * SHEET_PAD)
+    let all = head + rows.len.to_f32() * PICK_LINE + under + 2.0 * SHEET_PAD
+    let high = std.num.min(k.size.h - 2.0 * SHEET_EDGE, all)
     let at = ui.Rect { x: std.f32.floor((k.size.w - wide) / 2.0), y: std.f32.floor((k.size.h - high) / 2.0), w: wide, h: high }
     sheet_card(k, mut v, key, c.title, at) { mut v =>
         if c.title != "" { sheet_title(k, mut v, c.title) }
         let area = v.scope_id().child("rows").child("content")
         k.follow(area, c.current, rows.len.to_i64(), PICK_LINE)
-        scroll(k, mut v, "rows", buk.Scroll { on: .Pop }) { mut v =>
+        scroll(k, mut v, "rows", buk.Scroll { on: .Pop, pad: beside_bar(high < all) }) { mut v =>
             for i in 0..rows.len { chooser_row(k, mut v, c, rows, i.to_i64(), name, picked(i.to_i64())) }
         }
         if lines > 0 {

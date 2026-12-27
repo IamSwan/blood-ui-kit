@@ -72,6 +72,11 @@ pub fn Studio.rest<S: buk.Tested<M>, M: std.Clone + std.Storable + std.Portable>
 }
 
 pub fn Studio.frame<S: buk.Tested<M>, M: std.Clone + std.Storable + std.Portable>(mut x: buk.Studio<S, M>) needs { ui.WindowHost } {
+    // A theme the app asked for, as the loop of a window gives it.
+    if x.k.look is .Some(theme) {
+        x.k.look = .None
+        if theme != x.k.t.theme { x.k.set_theme(mut x.sh, mut x.w, theme) }
+    }
     let d = x.draw
     buk.picture(x.s, mut x.k, mut x.w, mut x.sh, { s, k, mut v => d(s, k, mut v) })
     let copied = x.k.clip.with { mut c => std.mem.replace(mut c, .None) }
