@@ -38,6 +38,9 @@ children, as text, or as an image. A widget only one app uses stays in that app 
 - **`turn`** of `buk.run` comes in every turn of the loop, for what is not input: the tray, a level that moves, a thread that has
   finished. A sleeping loop turns once a second; another thread wakes it with `buk.desktop.wake()`, and `k.turn_every` sets a shorter
   time. What changes the picture goes through a message (`c.send(.App(..))`): the kit draws again after one.
+- **A window at rest sleeps.** Under Wayland the compositor answers each picture, which ends the wait with no event. On
+  Linux the kit sleeps on after a turn that nothing called for and in which it changed nothing (`Kit.again`), so a part
+  of the kit that needs the next turn sets that, or gets an event.
 - **Things that must be closed** (a tray, an instance guard, a thread) are made before `buk.run` and used by its closures. The state
   itself holds only plain values.
 - **Shortcuts.** The Ctrl key of Windows is `mods.cmd`; `mods.ctrl` is the Windows key. That is how `ui` names them.

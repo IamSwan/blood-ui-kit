@@ -265,7 +265,10 @@ fn Kit.mind_pictures<M>(mut k: buk.Kit<M>, mut sh: ui.Window, mut w: ui.Scene<bu
         let image = sh.replace_image(f.image, rgba[0..], pw, ph)
         k.pictures.with { mut s => { let _ = s.fitted.insert(key, buk.Fitted { image, pw, ph, ..f }) } }
     }
-    if todo.len() > 0 { w.invalidate() }
+    if todo.len() > 0 {
+        k.again = true
+        w.invalidate()
+    }
 }
 
 priv fn pixels(x: f32, scale: f32) -> u64 { std.num.max(1, std.f32.floor(x * scale + 0.5).to_i64()).to_u64() }

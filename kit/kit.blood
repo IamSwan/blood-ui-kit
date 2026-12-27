@@ -189,6 +189,8 @@ pub linear struct Kit<M> {
     pub scale: f32 = 1.0
     /// Something changed that no message told of.
     stale: bool = false
+    /// The kit changed something in this turn, and the next one may have to go on with it.
+    again: bool = false
     /// The fields of colours, what `draw` wants to open or close, and the pictures in their editor.
     dyes: std.sync.Mutex<Map<ui.Id, buk.Dye>>
     open_wish: std.sync.Mutex<Option<buk.Open>>
