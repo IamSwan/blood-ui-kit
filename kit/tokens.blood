@@ -1,4 +1,4 @@
-/// Design tokens: warm neutrals, no accent colour and no borders. What the app shows is the colour.
+/// Design tokens: quiet grounds and no borders. What the app shows is the colour; only Matte or a theme of an app has an accent.
 namespace buk
 
 /// A complete theme: every colour of the kit. `dark_theme`, `light_theme` and `matte_theme` are those of the kit; an app
