@@ -1,0 +1,72 @@
+/// The top of a window.
+namespace buk
+
+/// The bar at the top of a window: the name of the app, its places and the app's own buttons.
+pub struct Bar {
+    name: str = ""
+    /// The place on show, also for the screens inside it; -1: none of them.
+    current: i64 = -1
+}
+
+/// The title bar: dragging it moves the window, a double click maximises or restores it, a right click opens the system
+/// menu. `picked` gives the message for a place, `actions` declares the app's own buttons (`Kind.Quiet` and `strong`).
+@inline
+pub fn bar<M>(
+    k: buk.Kit<M>,
+    mut v: ui.View<buk.Msg<M>>,
+    b: buk.Bar,
+    places: [str],
+    picked: |i64| -> M,
+    actions: |mut ui.View<buk.Msg<M>>| -> (),
+) {
+    let right: f32 = if k.framed { 0.0 } else { k.t.gutter - 10.0 }
+    let g = v.open_row("bar", ui.Box { h: .Fixed { pt: buk.BAR }, align: .Center, pad: ui.Insets { left: k.t.gutter, top: 0.0, right, bottom: 0.0 } })
+    words(mut v, "name", b.name, .Brand, buk.TEXT_BODY, k.t.ink)
+    v.spacer("after-name", .Fixed { pt: 24.0 }, .Fixed { pt: 1.0 })
+    let places_row = v.open_row("places", ui.Box { w: .Hug, h: .Fixed { pt: buk.BAR }, align: .Center, gap: 2.0 })
+    for i in 0..places.len {
+        let at = i.to_i64()
+        place(k, mut v, i, places[i], at == b.current, picked(at))
+    }
+    v.end(move places_row)
+    v.spacer("room", .Fill, .Fixed { pt: 1.0 })
+    let own = v.open_row("own", ui.Box { w: .Hug, h: .Fixed { pt: buk.BAR }, align: .Center })
+    actions(mut v)
+    v.end(move own)
+    if k.framed {
+        v.spacer("before-window", .Fixed { pt: 6.0 }, .Fixed { pt: 1.0 })
+        pane(k, mut v, "minimise", k.texts.minimise, .Minimise, .Minimise)
+        if !k.fixed {
+            let (name, icon): (str, buk.Icon) = if k.maximised { (k.texts.restore.clone(), .Restore) } else { (k.texts.maximise.clone(), .Maximise) }
+            pane(k, mut v, "maximise", name, icon, .Toggle)
+        }
+        pane(k, mut v, "close", k.texts.close, .Close, .Close)
+    }
+    v.end(move g)
+}
+
+priv fn place<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, i: u64, text: str, here: bool, move msg: M) {
+    let key = "place$i"
+    let lit = lit(mut v, key, true, false)
+    // As wide as with the strong letters, so nothing moves.
+    let w = v.measure_text(text, buk.font(.Title, buk.TEXT_BODY)) + 26.0
+    let style = v.style(ui.Style { bg: .Some(if here { k.t.tone } else { ui.Color.clear() }), radius: buk.RADIUS_CONTROL })
+    let box = ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: 32.0 }, align: .Center, justify: .Center, style }
+    control(k, mut v, key, text, box, buk.Ways {}, move msg) { mut v =>
+        let ink = if here { k.t.ink } else { k.t.soft.mix_srgb(k.t.ink, lit) }
+        words(mut v, "text", text, if here { .Title } else { .Strong }, buk.TEXT_BODY, ink)
+    }
+    v.describe_radio(here)
+}
+
+priv fn pane<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, name: str, glyph: buk.Icon, what: buk.Pane) {
+    let lit = lit(mut v, key, true, false)
+    let style = v.style(ui.Style { bg: .Some(k.t.tone.with_alpha(0.0).mix_srgb(k.t.tone, lit)), pressed_bg: .Some(k.t.tone_2) })
+    let g = v.open_row(key, ui.Box { w: .Fixed { pt: 44.0 }, h: .Fixed { pt: buk.BAR }, align: .Center, justify: .Center, style })
+    let id = v.last_id()
+    v.on_click(.Kit(.Pane { what }))
+    v.describe_click_label(name)
+    ring(k, mut v, id, 0.0, -6.0, k.t.ink)
+    icon(mut v, "icon", glyph, 15.0, k.t.soft.mix_srgb(k.t.ink, lit))
+    v.end(move g)
+}

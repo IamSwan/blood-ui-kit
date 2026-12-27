@@ -16,6 +16,8 @@ pub enum Event {
     Tab { back: bool }
     /// The focus goes to this control, by a key.
     Focus { id: ui.Id }
+    /// A button of the window.
+    Pane { what: buk.Pane }
 }
 
 /// What the kit knows about a control beside what the engine keeps: `draw` tells it.
@@ -33,7 +35,7 @@ struct Tip {
 }
 
 /// The state of the kit in one window. `draw` gets it to read, `update` to change.
-pub linear struct Kit {
+pub linear struct Kit<M> {
     pub t: buk.Tokens
     pub size: ui.Size
     /// The control with the focus, and whether a key moved it there: only then it has a ring.
@@ -51,32 +53,62 @@ pub linear struct Kit {
     tab: Option<bool> = .None
     wants: Option<ui.Id> = .None
     notes: std.sync.Mutex<Map<ui.Id, buk.Note>>
+    /// The window: is it maximised, of one size, and does the kit draw its frame.
+    pub maximised: bool = false
+    pub fixed: bool = false
+    pub framed: bool = false
+    /// The theme is that of the system.
+    follows: bool = false
+    looked: u64 = 0
+    /// The theme the app asks for.
+    dark: Option<bool> = .None
+    /// What a button of the window asked for.
+    pane: Option<buk.Pane> = .None
+    pub texts: buk.Texts = buk.Texts {}
+    /// Where the bar has its controls, as the system was told.
+    holes: Vec<f32> = []
+    /// Nothing yet of this type: the messages of an open menu.
+    held: std.sync.Mutex<Option<M>>
 }
 
 /// The state of a window of `width` by `height` points before its first frame.
-pub fn Kit.new(dark: bool, still: bool, width: f32, height: f32) -> buk.Kit {
+pub fn Kit.new<M: std.Portable>(dark: bool, still: bool, width: f32, height: f32) -> buk.Kit<M> {
     buk.Kit {
         t: buk.Tokens.new(dark, still, width, height)
         size: ui.Size { w: width, h: height }
         notes: std.sync.Mutex.new(Map.new<ui.Id, buk.Note>())
+        held: std.sync.Mutex.new(Option<M>.None)
     }
 }
 
-pub fn Kit.close(move k: buk.Kit) {
-    let buk.Kit { notes, .. } = move k
+pub fn Kit.close<M>(move k: buk.Kit<M>) {
+    let buk.Kit { notes, held, .. } = move k
     let _ = std.sync.Mutex.into_inner(move notes)
+    let _ = std.sync.Mutex.into_inner(move held)
 }
 
 /// Whether `id` shows its focus ring.
 @budget(max_heap_allocs: 0)
-pub fn Kit.ringed(k: buk.Kit, id: ui.Id) -> bool { k.by_key && k.focus == id }
+pub fn Kit.ringed<M>(k: buk.Kit<M>, id: ui.Id) -> bool { k.by_key && k.focus == id }
 
 /// Remembers what `draw` says about a control. A frame may be drawn in parts, so nothing is forgotten here.
-fn Kit.note(k: buk.Kit, id: ui.Id, tip: str, skip: bool) {
+fn Kit.note<M>(k: buk.Kit<M>, id: ui.Id, tip: str, skip: bool) {
     k.notes.with { mut m =>
         if m.get_view(id) is .Some(n) {
             if n.skip == skip && n.tip == tip { return }
         } else if !skip && tip == "" { return }
         let _ = m.insert(id, buk.Note { tip: tip.clone(), skip })
     }
+}
+
+/// Makes the window dark or light, whatever the system says, from the next frame.
+pub fn Kit.want_dark<M>(mut k: buk.Kit<M>, dark: bool) {
+    k.follows = false
+    k.dark = .Some(dark)
+}
+
+/// The theme is that of the system again.
+pub fn Kit.follow_system<M>(mut k: buk.Kit<M>) {
+    k.follows = true
+    k.looked = 0
 }

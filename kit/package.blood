@@ -9,8 +9,8 @@ Package {
         Dep { name: "ui.tokens", source: .Blood },
     ]
     ffi: .Some { value: Ffi {
-        symbols: ["buk_*", "blood_win_*", "ui_win_hwnd_for_host"]
+        symbols: ["buk_*", "blood_win_*", "ui_win_hwnd_for_host", "SetWindowSubclass", "DefSubclassProc", "RemoveWindowSubclass", "GetDpiForWindow", "GetClientRect", "ScreenToClient", "GetWindowLongPtrW", "SetWindowLongPtrW", "SetWindowPos", "ShowWindow", "IsZoomed", "PostMessageW"]
         common: Link { c_sources: ["native/assets.c"], c_flags: ["-std=c23"] }
-        windows: Link { libs: ["user32"] }
+        windows: Link { libs: ["user32", "comctl32"] }
     } }
 }

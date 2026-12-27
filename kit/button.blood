@@ -24,7 +24,7 @@ pub struct Button {
     disabled: bool = false
 }
 
-pub fn button<M>(k: buk.Kit, mut v: ui.View<buk.Msg<M>>, key: str, b: buk.Button, move msg: M) {
+pub fn button<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, b: buk.Button, move msg: M) {
     let t = k.t
     let square = b.text == ""
     let quiet = b.kind is .Quiet

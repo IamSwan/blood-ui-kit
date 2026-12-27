@@ -8,9 +8,9 @@ const TIP_BELOW: f32 = 8.0
 /// Everything of a window: the page of the app under what floats over it.
 fn whole<S, M: std.Clone + std.Storable>(
     s: S,
-    k: buk.Kit,
+    k: buk.Kit<M>,
     mut v: ui.View<buk.Msg<M>>,
-    draw: |S, buk.Kit, mut ui.View<buk.Msg<M>>| -> () from { draw },
+    draw: |S, buk.Kit<M>, mut ui.View<buk.Msg<M>>| -> () from { draw },
 ) {
     let page = v.style(ui.Style { bg: .Some(k.t.page) })
     v.stack("buk", ui.Box { h: .Fill, style: page }) { mut v =>
@@ -28,7 +28,7 @@ fn whole<S, M: std.Clone + std.Storable>(
 }
 
 /// What the kit does with a message of its own.
-priv fn Kit.take(mut k: buk.Kit, e: buk.Event) {
+priv fn Kit.take<M>(mut k: buk.Kit<M>, e: buk.Event) {
     match e {
         .Nothing => ()
         .Tab { back } => { k.tab = .Some(back) }
@@ -36,16 +36,17 @@ priv fn Kit.take(mut k: buk.Kit, e: buk.Event) {
             k.by_key = true
             k.wants = .Some(id)
         }
+        .Pane { what } => { k.pane = .Some(what) }
     }
 }
 
 /// Gives a message to the kit or to the app.
 fn answer<S, M: std.Clone + std.Storable>(
     mut s: S,
-    mut k: buk.Kit,
+    mut k: buk.Kit<M>,
     mut w: ui.Scene<buk.Msg<M>>,
     move msg: buk.Msg<M>,
-    update: |mut S, mut buk.Kit, move M, mut ui.Cmds<buk.Msg<M>>| -> () from { update },
+    update: |mut S, mut buk.Kit<M>, move M, mut ui.Cmds<buk.Msg<M>>| -> () from { update },
 ) {
     let sink = ui.dispatch_prepare(mut w)
     match move msg {
@@ -60,10 +61,10 @@ fn answer<S, M: std.Clone + std.Storable>(
 pub fn feed<S, M: std.Clone + std.Storable>(
     mut w: ui.Scene<buk.Msg<M>>,
     mut s: S,
-    mut k: buk.Kit,
+    mut k: buk.Kit<M>,
     input: ui.Input,
-    draw: |S, buk.Kit, mut ui.View<buk.Msg<M>>| -> () from { draw },
-    update: |mut S, mut buk.Kit, move M, mut ui.Cmds<buk.Msg<M>>| -> () from { update },
+    draw: |S, buk.Kit<M>, mut ui.View<buk.Msg<M>>| -> () from { draw },
+    update: |mut S, mut buk.Kit<M>, move M, mut ui.Cmds<buk.Msg<M>>| -> () from { update },
 ) {
     let (drv, pump) = ui.engine.InputDriver.begin_input(mut w, input, 0)
     loop {
@@ -85,13 +86,14 @@ pub fn feed<S, M: std.Clone + std.Storable>(
 /// Runs a window until it closes.
 @inline
 pub fn Kit.run<S, M: std.Clone + std.Storable>(
-    mut k: buk.Kit,
+    mut k: buk.Kit<M>,
     mut sh: ui.Window,
     mut w: ui.Scene<buk.Msg<M>>,
     mut s: S,
-    draw: |S, buk.Kit, mut ui.View<buk.Msg<M>>| -> () from { draw },
-    update: |mut S, mut buk.Kit, move M, mut ui.Cmds<buk.Msg<M>>| -> () from { update },
-) needs { ui.WindowHost } {
+    turn: |mut S, mut buk.Kit<M>, mut ui.Window, mut ui.Cmds<buk.Msg<M>>| -> () from { turn },
+    draw: |S, buk.Kit<M>, mut ui.View<buk.Msg<M>>| -> () from { draw },
+    update: |mut S, mut buk.Kit<M>, move M, mut ui.Cmds<buk.Msg<M>>| -> () from { update },
+) needs { ui.WindowHost, buk.Frame } {
     let none = ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 }
     let events = [none; 32]
     let wait: u64 = 0
@@ -119,15 +121,20 @@ pub fn Kit.run<S, M: std.Clone + std.Storable>(
             if !alive { break }
         }
         if !alive { break }
+        let sink = ui.dispatch_prepare(mut w)
+        turn(mut s, mut k, mut sh, mut sink)
+        ui.dispatch_commit(mut w, move sink)
+        k.mind_window(mut sh, mut w)
         k.settle(mut w)
         let kind = w.step_host_with(s, mut sh) { s, mut v => whole(s, k, mut v, draw) }
         let _ = sh.present(mut w, kind, w.wants_frame())
+        if k.framed { frame_holes(sh, w, mut k.holes) }
         wait = k.patience(w)
     }
 }
 
 /// How long the loop may sleep, in milliseconds.
-priv fn Kit.patience<M>(k: buk.Kit, w: ui.Scene<buk.Msg<M>>) -> u64 {
+priv fn Kit.patience<M>(k: buk.Kit<M>, w: ui.Scene<buk.Msg<M>>) -> u64 {
     if w.wants_frame_now() { return 16 }
     let due: u64 = w.now_ns + 1000000000
     if w.next_deadline_ns() is .Some(t) { due = std.num.min(due, t) }
@@ -136,7 +143,7 @@ priv fn Kit.patience<M>(k: buk.Kit, w: ui.Scene<buk.Msg<M>>) -> u64 {
 }
 
 /// After input: moves the focus where the kit or the app wants it, and minds the tooltip.
-pub fn Kit.settle<M>(mut k: buk.Kit, mut w: ui.Scene<buk.Msg<M>>) {
+pub fn Kit.settle<M>(mut k: buk.Kit<M>, mut w: ui.Scene<buk.Msg<M>>) {
     let changed = false
     if k.tab is .Some(back) {
         k.tab = .None
@@ -166,13 +173,13 @@ pub fn Kit.settle<M>(mut k: buk.Kit, mut w: ui.Scene<buk.Msg<M>>) {
     if changed { w.invalidate() }
 }
 
-priv fn Kit.focus_to<M>(k: buk.Kit, mut w: ui.Scene<buk.Msg<M>>, id: ui.Id) {
+priv fn Kit.focus_to<M>(k: buk.Kit<M>, mut w: ui.Scene<buk.Msg<M>>, id: ui.Id) {
     let _ = ui.focus_button(mut w.eph, id)
     let _ = ui.engine.place_field_focus(mut w, id)
 }
 
 /// The control Tab goes to: a row of chips or cards is one stop, so its other items are passed.
-priv fn Kit.next_stop<M>(k: buk.Kit, mut w: ui.Scene<buk.Msg<M>>, back: bool) -> ui.Id {
+priv fn Kit.next_stop<M>(k: buk.Kit<M>, mut w: ui.Scene<buk.Msg<M>>, back: bool) -> ui.Id {
     let start = w.eph.focus
     let to = start
     for _ in 0..1000 {
@@ -187,7 +194,7 @@ priv fn Kit.next_stop<M>(k: buk.Kit, mut w: ui.Scene<buk.Msg<M>>, back: bool) ->
 }
 
 /// A tooltip shows once the pointer has rested on a control, where the pointer is, and goes when it leaves.
-priv fn Kit.mind_tip<M>(mut k: buk.Kit, w: ui.Scene<buk.Msg<M>>) -> bool {
+priv fn Kit.mind_tip<M>(mut k: buk.Kit<M>, w: ui.Scene<buk.Msg<M>>) -> bool {
     let over = w.hovered()
     let (x, y) = (w.eph.pointer_x, w.eph.pointer_y)
     if over != k.over {
@@ -214,7 +221,7 @@ priv fn Kit.mind_tip<M>(mut k: buk.Kit, w: ui.Scene<buk.Msg<M>>) -> bool {
     true
 }
 
-priv fn tip<M>(k: buk.Kit, mut v: ui.View<buk.Msg<M>>) {
+priv fn tip<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>) {
     if k.tip is .Some(t) {
         let font = buk.font(.Strong, buk.TEXT_LABEL)
         let w = v.measure_text(t.text, font) + 20.0
@@ -230,4 +237,45 @@ priv fn tip<M>(k: buk.Kit, mut v: ui.View<buk.Msg<M>>) {
             }
         }
     }
+}
+
+/// The size and the looks of the window, and what its buttons asked for.
+priv fn Kit.mind_window<M>(mut k: buk.Kit<M>, mut sh: ui.Window, mut w: ui.Scene<buk.Msg<M>>) needs { ui.WindowHost, buk.Frame } {
+    if k.pane is .Some(what) {
+        k.pane = .None
+        if k.framed { frame_do(sh, what) }
+    }
+    if k.dark is .Some(dark) {
+        k.dark = .None
+        if dark != k.t.dark { k.set_dark(mut sh, mut w, dark) }
+    }
+    if k.framed {
+        let max = frame_zoomed(sh)
+        if max != k.maximised {
+            k.maximised = max
+            w.invalidate()
+        }
+        if w.now_ns >= k.looked + 1000000000 {
+            k.looked = w.now_ns
+            let (dark, still) = frame_looks()
+            if k.follows && dark != k.t.dark { k.set_dark(mut sh, mut w, dark) }
+            if still != k.t.still {
+                k.t = buk.Tokens.new(k.t.dark, still, k.size.w, k.size.h)
+                w.invalidate()
+            }
+        }
+    }
+    w.prefer(if k.t.still { .Reduced } else { .Full })
+    let size = w.vp()
+    if size.w != k.size.w || size.h != k.size.h {
+        k.size = size
+        k.t = buk.Tokens.new(k.t.dark, k.t.still, size.w, size.h)
+        w.invalidate()
+    }
+}
+
+fn Kit.set_dark<M>(mut k: buk.Kit<M>, mut sh: ui.Window, mut w: ui.Scene<buk.Msg<M>>, dark: bool) needs { ui.WindowHost } {
+    let _ = sh.set_theme(if dark { .Dark } else { .Light })
+    k.t = buk.Tokens.new(dark, k.t.still, k.size.w, k.size.h)
+    w.invalidate()
 }

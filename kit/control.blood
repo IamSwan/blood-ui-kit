@@ -28,7 +28,7 @@ pub fn lit<M>(mut v: ui.View<buk.Msg<M>>, key: str, enabled: bool, held: bool) -
 
 /// The ring around the group that is open: `offset` off its edge, inside it when that is negative. Call it before the
 /// first child.
-pub fn ring<M>(k: buk.Kit, mut v: ui.View<buk.Msg<M>>, id: ui.Id, radius: f32, offset: f32, tint: ui.Color) {
+pub fn ring<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, id: ui.Id, radius: f32, offset: f32, tint: ui.Color) {
     if !k.ringed(id) { return }
     let by = offset + buk.FOCUS_WIDTH
     let _ = v.paint_rect(ui.PaintRect {
@@ -43,7 +43,7 @@ pub fn ring<M>(k: buk.Kit, mut v: ui.View<buk.Msg<M>>, id: ui.Id, radius: f32, o
 /// A control: a row with what `body` declares in it, that sends `msg` for a click, Enter and Space.
 @inline
 pub fn control<M>(
-    k: buk.Kit,
+    k: buk.Kit<M>,
     mut v: ui.View<buk.Msg<M>>,
     key: str,
     name: str,

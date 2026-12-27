@@ -1,0 +1,46 @@
+/// The fixed English words of the kit.
+namespace buk
+
+/// The words the kit says by itself. An app in another language gives its own when it starts: `Look.texts`.
+pub struct Texts {
+    /// The button of a message that can be undone, and of one that stays. `close` is the window button too.
+    undo: str = "Undo"
+    close: str = "Close"
+    close_message: str = "Close this message"
+    minimise: str = "Minimise"
+    maximise: str = "Maximise"
+    restore: str = "Restore"
+    /// Before the name of a card: "More for Work".
+    more_for: str = "More for "
+    open: str = "Open"
+    ok: str = "OK"
+    cancel: str = "Cancel"
+    search: str = "Search"
+    back: str = "Back"
+    /// The eye of a secret field.
+    show: str = "Show"
+    hide: str = "Hide"
+    not_set: str = "Not set"
+    press_keys: str = "Press the keys"
+    /// Empties: the cross of a key field, the button of a pick list.
+    clear: str = "Clear"
+    none: str = "None"
+    /// Under a pick list; "{}" is the number.
+    none_chosen: str = "None chosen"
+    chosen: str = "{} chosen"
+    nothing_found: str = "Nothing found"
+    /// What a pick button says: "English, French and 3 more". "{names}" is the first two, "{}" how many follow.
+    list_separator: str = ", "
+    and_more: str = "{names} and {} more"
+    /// A colour field. What stands in braces is replaced: "Colour 2 of 3".
+    colour_name: str = "Colour {n} of {count}"
+    colour_add: str = "Add a colour"
+    colour_remove: str = "Remove this colour"
+    /// Why the only colour can't be removed.
+    colour_last: str = "One colour has to stay"
+    colour_shade: str = "Shade"
+    colour_shade_value: str = "{code}, saturation {saturation}%, brightness {brightness}%"
+    colour_hue: str = "Hue"
+    colour_code: str = "Colour code"
+    colour_wrong: str = "Use a code like #FF8800"
+}

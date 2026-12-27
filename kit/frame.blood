@@ -1,0 +1,124 @@
+/// The frame of a window. The kit draws the title bar and its buttons; the system keeps the work: moving, snapping,
+/// resizing, the shadow and the round corners. Only Windows gets this, elsewhere the native frame stays.
+namespace buk
+
+/// Flags of what the system shows, as `blood_win_system_appearance` gives them.
+const LIGHT: u32 = 1
+const REDUCE_MOTION: u32 = 16
+
+const GWL_STYLE: i32 = -16
+const WS_MAXIMIZEBOX: i64 = 0x10000
+const WS_THICKFRAME: i64 = 0x40000
+const WM_NCHITTEST: u32 = 0x84
+const WM_CLOSE: u32 = 0x10
+const HTCLIENT: i64 = 1
+const HTCAPTION: i64 = 2
+
+@repr(C)
+@derive(Copy)
+struct WinRect { left: i32, top: i32, right: i32, bottom: i32 }
+
+@repr(C)
+@derive(Copy)
+struct WinPoint { x: i32, y: i32 }
+
+/// What the frame needs of Windows.
+pub extern service Frame {
+    @target(os: "windows") priv fn hwnd(host: u64) -> u64 = "ui_win_hwnd_for_host"
+    @target(os: "windows") priv fn titlebar(hwnd: u64, height: f32, flags: u32, @ptr rects: [f32], count: u32) -> u32 = "blood_win_set_titlebar"
+    @target(os: "windows") priv fn appearance(@ptr mut out: [u32], cap: u32) -> u32 = "blood_win_system_appearance"
+    @target(os: "windows") priv fn icon(hwnd: u64, @ptr rgba: [u8], w: u32, h: u32) -> u32 = "blood_win_set_window_icon"
+    @target(os: "windows") priv fn subclass(hwnd: u64, proc: std.ffi.CFn<fn(u64, u32, u64, i64, u64, u64) -> i64>, id: u64, data: u64) -> i32 = "SetWindowSubclass"
+    @target(os: "windows") @c_symbol("buk_frame_proc") priv fn proc() -> std.ffi.CFn<fn(u64, u32, u64, i64, u64, u64) -> i64>;
+    @target(os: "windows") priv fn next(hwnd: u64, msg: u32, wp: u64, lp: i64) -> i64 = "DefSubclassProc"
+    @target(os: "windows") priv fn dpi(hwnd: u64) -> u32 = "GetDpiForWindow"
+    @target(os: "windows") priv fn client_rect(hwnd: u64, mut r: buk.WinRect) -> i32 = "GetClientRect"
+    @target(os: "windows") priv fn to_client(hwnd: u64, mut p: buk.WinPoint) -> i32 = "ScreenToClient"
+    @target(os: "windows") priv fn get_long(hwnd: u64, i: i32) -> i64 = "GetWindowLongPtrW"
+    @target(os: "windows") priv fn set_long(hwnd: u64, i: i32, v: i64) -> i64 = "SetWindowLongPtrW"
+    @target(os: "windows") priv fn set_pos(hwnd: u64, after: u64, x: i32, y: i32, w: i32, h: i32, flags: u32) -> i32 = "SetWindowPos"
+    @target(os: "windows") priv fn show(hwnd: u64, how: i32) -> i32 = "ShowWindow"
+    @target(os: "windows") priv fn zoomed(hwnd: u64) -> i32 = "IsZoomed"
+    @target(os: "windows") priv fn post(hwnd: u64, msg: u32, wp: u64, lp: i64) -> i32 = "PostMessageW"
+}
+
+/// Beside the engine's own answer to where the pointer is. The engine takes the buttons of the window to be 46 by 32
+/// points, but those of the kit are controls in its bar, so what lies there belongs to the page. `data` is how wide
+/// the buttons are in points, and 65536 more for a window of one size, which no edge resizes.
+@target(os: "windows")
+@c_fn("buk_frame_proc")
+fn frame_proc(hwnd: u64, msg: u32, wp: u64, lp: i64, _id: u64, data: u64) -> i64 needs { buk.Frame } {
+    let at = Frame.next(hwnd, msg, wp, lp)
+    if msg != WM_NCHITTEST { return at }
+    if at == 8 || at == 9 || at == 20 {
+        let r = buk.WinRect { left: 0, top: 0, right: 0, bottom: 0 }
+        let p = buk.WinPoint { x: ((lp & 0xffff) ^ 0x8000).to_i32() - 0x8000, y: (((lp >> 16) & 0xffff) ^ 0x8000).to_i32() - 0x8000 }
+        let _ = Frame.client_rect(hwnd, mut r)
+        let _ = Frame.to_client(hwnd, mut p)
+        let wide = (data & 0xffff).to_i32() * Frame.dpi(hwnd).to_i32() / 96
+        return if p.x >= r.right - wide { HTCLIENT } else { HTCAPTION }
+    }
+    if data >= 65536 && at >= 10 && at <= 17 { return HTCLIENT }
+    at
+}
+
+fn frame_start(sh: ui.Window, fixed: bool) needs { buk.Frame } {
+    let h = Frame.hwnd(sh.host_handle())
+    if h == 0 {
+        // Never so for a window on show: this only keeps the function in the program.
+        let _ = frame_proc(0, 0, 0, 0, 0, 0)
+        return
+    }
+    let data: u64 = if fixed { 65536 + 88 } else { 132 }
+    let _ = Frame.subclass(h, Frame.proc(), 1, data)
+    if fixed {
+        let style = Frame.get_long(h, GWL_STYLE)
+        let _ = Frame.set_long(h, GWL_STYLE, style & ~(WS_MAXIMIZEBOX | WS_THICKFRAME))
+        // Same place, size and order: only the frame is new.
+        let _ = Frame.set_pos(h, 0, 0, 0, 0, 0, 0x37)
+    }
+}
+
+/// Tells the system where the bar is not to be dragged: at its controls. These are all that Tab could reach there.
+fn frame_holes<M>(sh: ui.Window, w: ui.Scene<M>, mut last: Vec<f32>) needs { buk.Frame } {
+    let h = Frame.hwnd(sh.host_handle())
+    if h == 0 { return }
+    let holes = Vec.new<f32>()
+    for i in 0..w.routing.displayed.tabs.len() {
+        let id = ui.Id { bits: w.routing.displayed.tabs[i].owner.key }
+        if w.rect_of(id) is .Some(r) {
+            if r.y < buk.BAR && r.w > 0.0 && holes.len() < 1024 {
+                holes.push(r.x)
+                holes.push(r.y)
+                holes.push(r.w)
+                holes.push(r.h)
+            }
+        }
+    }
+    if holes == last { return }
+    let _ = Frame.titlebar(h, buk.BAR, 5, holes, (holes.len() / 4).to_u32())
+    last = move holes
+}
+
+/// Whether the system wants dark windows and no animation.
+fn frame_looks() -> (bool, bool) needs { buk.Frame } {
+    let words = [0u32; 1]
+    let _ = Frame.appearance(mut words, 1)
+    (words[0] & LIGHT == 0, words[0] & REDUCE_MOTION != 0)
+}
+
+/// What a button of the window does.
+@derive(Copy, Eq)
+pub enum Pane { Minimise, Toggle, Close }
+
+fn frame_zoomed(sh: ui.Window) -> bool needs { buk.Frame } { Frame.zoomed(Frame.hwnd(sh.host_handle())) != 0 }
+
+fn frame_do(sh: ui.Window, what: buk.Pane) needs { buk.Frame } {
+    let h = Frame.hwnd(sh.host_handle())
+    if h == 0 { return }
+    match what {
+        .Minimise => { let _ = Frame.show(h, 6) }
+        .Toggle => { let _ = Frame.show(h, if Frame.zoomed(h) != 0 { 9 } else { 3 }) }
+        .Close => { let _ = Frame.post(h, WM_CLOSE, 0, 0) }
+    }
+}

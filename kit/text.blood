@@ -24,41 +24,41 @@ pub fn words_wrap<M>(mut v: ui.View<buk.Msg<M>>, key: str, text: str, cut: buk.C
 fn line(size: f32) -> f32 { std.f32.ceil(size * 1.303) }
 
 /// Name of the page, or of what is open.
-pub fn h1<M>(k: buk.Kit, mut v: ui.View<buk.Msg<M>>, key: str, text: str) {
+pub fn h1<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, text: str) {
     words_cut(mut v, key, text, .H1, k.t.text_h1, k.t.ink)
     v.describe_heading()
 }
 
 /// Title of a dialog or an empty state.
-pub fn h2<M>(k: buk.Kit, mut v: ui.View<buk.Msg<M>>, key: str, text: str) {
+pub fn h2<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, text: str) {
     words(mut v, key, text, .H2, buk.TEXT_H2, k.t.ink)
     v.describe_heading()
 }
 
 /// A group of rows or cards on a page.
-pub fn group_title<M>(k: buk.Kit, mut v: ui.View<buk.Msg<M>>, key: str, text: str) {
+pub fn group_title<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, text: str) {
     words(mut v, key, text, .H2, buk.TEXT_GROUP, k.t.ink)
     v.describe_heading()
 }
 
 /// Title of a dock, name on a large card.
-pub fn h3<M>(k: buk.Kit, mut v: ui.View<buk.Msg<M>>, key: str, text: str) {
+pub fn h3<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, text: str) {
     words(mut v, key, text, .H3, buk.TEXT_H3, k.t.ink)
     v.describe_heading()
 }
 
 /// The body text.
-pub fn body<M>(k: buk.Kit, mut v: ui.View<buk.Msg<M>>, key: str, text: str) {
+pub fn body<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, text: str) {
     words(mut v, key, text, .Text, buk.TEXT_BODY, k.t.ink)
 }
 
 /// Second-level text: sentences under a title, values.
-pub fn soft<M>(k: buk.Kit, mut v: ui.View<buk.Msg<M>>, key: str, text: str) {
+pub fn soft<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, text: str) {
     words(mut v, key, text, .Text, buk.TEXT_BODY, k.t.soft)
 }
 
 /// Names of groups and facts, lines of help.
-pub fn label<M>(k: buk.Kit, mut v: ui.View<buk.Msg<M>>, key: str, text: str) {
+pub fn label<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, text: str) {
     words(mut v, key, text, .Text, buk.TEXT_LABEL, k.t.soft)
 }
 

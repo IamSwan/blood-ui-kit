@@ -1,12 +1,17 @@
 namespace gallery
 
 @derive(Copy, Eq)
-enum Do { Press { n: u64 } }
+enum Do { Press { n: u64 }, Place { i: i64 }, Theme }
 
 @derive(Copy)
-struct State { n: u64 = 0 }
+struct State { n: u64 = 0, place: i64 = 0 }
 
-fn draw(_s: State, k: buk.Kit, mut v: ui.View<buk.Msg<Do>>) {
+fn draw(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
+    v.col("app", ui.Box { h: .Fill }) { mut v =>
+    let places = ["Widgets", "Stage", "Page"]
+    buk.bar(k, mut v, buk.Bar { name: "Gallery", current: s.place }, places, { i => .Place { i } }) { mut v =>
+        buk.button(k, mut v, "theme", buk.Button { text: if k.t.dark { "Light" } else { "Dark" }, kind: .Quiet, strong: true }, .Theme)
+    }
     v.col("page", ui.Box { gap: 12.0, pad: ui.Insets.all(24.0) }) { mut v =>
         buk.h1(k, mut v, "h1", "Heading one")
         buk.h2(k, mut v, "h2", "Heading two")
@@ -25,10 +30,11 @@ fn draw(_s: State, k: buk.Kit, mut v: ui.View<buk.Msg<Do>>) {
             buk.button(k, mut v, "f", buk.Button { text: "Not now", tip: "Nothing to do", disabled: true }, .Press { n: 6 })
         }
     }
+    }
 }
 
-fn update(mut s: State, mut _k: buk.Kit, move m: Do, mut _c: ui.Cmds<buk.Msg<Do>>) {
-    match m { .Press { n } => { s.n = n } }
+fn update(mut s: State, mut k: buk.Kit<Do>, move m: Do, mut _c: ui.Cmds<buk.Msg<Do>>) {
+    match m { .Press { n } => { s.n = n }, .Place { i } => { s.place = i }, .Theme => { k.want_dark(!k.t.dark) } }
 }
 
 fn shots(dir: str) -> u8 needs { ui.WindowHost, buk.Host, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
@@ -38,7 +44,7 @@ fn shots(dir: str) -> u8 needs { ui.WindowHost, buk.Host, std.sys.Env, std.sys.F
     for i in 0..files.len() {
         if !sh.font(ui.FACE_USER + i.to_u8(), files[i], 0) { return 4 }
     }
-    let k = buk.Kit.new(true, true, 700.0, 420.0)
+    let k = buk.Kit.new<Do>(true, true, 700.0, 420.0)
     defer k.close()
     let w = ui.Scene.open<buk.Msg<Do>>(256, 700.0, 420.0)
     let s = State {}
@@ -59,11 +65,17 @@ fn shots(dir: str) -> u8 needs { ui.WindowHost, buk.Host, std.sys.Env, std.sys.F
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+    provide { std.sys.Host, buk.Host, buk.Frame, ui.WindowHost } {
         let a = std.os.args()
         if a.len() > 1 && a[0] == "--shots" {
             return try { shots(a[1])? } catch { std.sys.IoError { .. } => 1 }
         }
+        let s = State {}
+        let fixed = a.len() > 0 && a[0] == "--small"
+        let ok = try {
+            buk.run(buk.Look { title: "Gallery", fixed }, mut s, { mut _s, mut _k, mut _w => () }, { mut _s, mut _k, mut _w, mut _c => () }, draw, update)?
+        } catch { std.sys.IoError { .. } => false }
+        if !ok { return 1 }
     }
     0
 }
