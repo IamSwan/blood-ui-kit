@@ -163,6 +163,10 @@ pub fn Kit.settle<M>(mut k: buk.Kit<M>, mut w: ui.Scene<buk.Msg<M>>) {
     }
     let at = w.focused()
     let box = w.rect_of(at) ?? ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+    if at != k.focus && !at.is_none() {
+        let row = k.notes.with { mut m => if m.get_view(at) is .Some(n) { n.row } else { ui.NO_KEY } }
+        if !row.is_none() { let _ = k.stops.insert(row, at) }
+    }
     if at != k.focus || box.w != k.focus_w || box.h != k.focus_h {
         k.focus = at
         k.focus_w = box.w
@@ -170,6 +174,8 @@ pub fn Kit.settle<M>(mut k: buk.Kit<M>, mut w: ui.Scene<buk.Msg<M>>) {
         changed = true
     }
     if k.mind_tip(w) { changed = true }
+    let moving = k.moves.with { mut m => std.mem.replace(mut m, false) }
+    if moving { changed = true }
     if changed { w.invalidate() }
 }
 

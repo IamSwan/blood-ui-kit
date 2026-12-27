@@ -12,6 +12,8 @@ pub struct Ways {
     enabled: bool = true
     /// Tab passes it: another item of its row has the one stop.
     skip: bool = false
+    /// The row it is one of, when that remembers which item had the focus.
+    row: ui.Id = ui.NO_KEY
     /// Its menu is open: it stays as under the pointer, with its ring.
     meant: bool = false
     radius: f32 = buk.RADIUS_CONTROL
@@ -54,7 +56,7 @@ pub fn control<M>(
 ) {
     let g = v.open_row(key, b)
     let id = v.last_id()
-    k.note(id, ways.tip, ways.skip || !ways.enabled)
+    k.note(id, ways.tip, ways.skip || !ways.enabled, ways.row)
     if ways.enabled { v.on_click(.App(move msg)) }
     v.describe_click_label(name)
     ring(k, mut v, id, ways.radius, ways.ring_offset, ways.ring_tint ?? k.t.ink)

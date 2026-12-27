@@ -1,0 +1,146 @@
+/// A value on a line, and a bar that shows how far something is.
+namespace buk
+
+/// A value on a line. The arrows change it by `step`, Page Up and Page Down by ten steps, Home and End go to the ends.
+pub struct Slider {
+    value: f32 = 0.0
+    min: f32 = 0.0
+    max: f32 = 1.0
+    step: f32 = 0.01
+    name: str = ""
+    /// The value as words: "80%", "1.2x".
+    said: str = ""
+    /// Runs both ways from the middle (cool to warm): no fill.
+    both: bool = false
+    disabled: bool = false
+}
+
+/// What a slider tells: every value on the way, and `done` at the end of a drag and after each key.
+@derive(Copy, Eq)
+pub struct Slid { value: f32, done: bool }
+
+priv fn Slider.at(s: buk.Slider, to: f32) -> f32 { std.num.max(s.min, std.num.min(s.max, to)) }
+
+/// `edited` gives the message for a new value.
+pub fn slider<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, s: buk.Slider, edited: |buk.Slid| -> M) {
+    slider_draw(k, mut v, key, s)
+    if s.disabled { return }
+    let steps: [(ui.KeyIn, f32); 6] = [(.Left, -1.0), (.Down, -1.0), (.Right, 1.0), (.Up, 1.0), (.PageDown, -10.0), (.PageUp, 10.0)]
+    for i in 0..steps.len() {
+        let (code, by) = steps[i]
+        v.on_key(code, ui.Mods {}, .App(edited(buk.Slid { value: s.at(s.value + by * s.step), done: true })))
+    }
+    v.on_key(.Home, ui.Mods {}, .App(edited(buk.Slid { value: s.min, done: true })))
+    v.on_key(.End, ui.Mods {}, .App(edited(buk.Slid { value: s.max, done: true })))
+    v.on_drag { e =>
+        let share = (e.x - e.rect.x - 8.0) / std.num.max(1.0, e.rect.w - 16.0)
+        let done = e.kind is .End || e.kind is .Cancel
+        let value = if done { s.value } else { s.at(s.min + share * (s.max - s.min)) }
+        .Some(.App(edited(buk.Slid { value, done })))
+    }
+}
+
+fn slider_draw<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, s: buk.Slider) {
+    let t = k.t
+    let share = std.num.max(0.0, std.num.min(1.0, (s.value - s.min) / std.num.max(0.000001, s.max - s.min)))
+    let fill = if s.disabled { t.tone_2 } else { t.ink }
+    let line = v.style(ui.Style { bg: .Some(if s.disabled { t.tone } else { t.tone_2 }), radius: 2.0 })
+    let done = v.style(ui.Style { bg: .Some(fill), radius: 2.0 })
+    let knob = v.style(ui.Style { bg: .Some(fill), radius: 8.0 })
+    let g = v.open_stack(key, ui.Box { h: .Fixed { pt: 28.0 }, min_w: 60.0 })
+    let id = v.last_id()
+    k.note(id, "", s.disabled)
+    if !s.disabled { v.on_click(.Kit(.Nothing)) }
+    v.describe_click_label(s.name)
+    ring(k, mut v, id, buk.RADIUS_CONTROL, buk.FOCUS_OFFSET, t.ink)
+    v.row("line", ui.Box { h: .Fill, pad: ui.Insets { left: 7.0, top: 12.0, right: 7.0, bottom: 12.0 } }) { mut v =>
+        v.rect("all", ui.Box { h: .Fill, style: line })
+    }
+    if !s.both {
+        // The end of the fill lies under the knob.
+        shares(mut v, "done", share, 0.0, ui.Insets { left: 7.0, top: 12.0, right: 8.0, bottom: 12.0 }) { mut v =>
+            v.rect("fill", ui.Box { h: .Fill, style: done })
+        }
+    }
+    v.grid("knob", ui.Box { h: .Fill, pad: ui.Insets { left: 0.0, top: 6.0, right: 0.0, bottom: 6.0 } }, [.Fr { n: share + 0.00001 }, .Fixed { pt: 16.0 }, .Fr { n: 1.00001 - share }]) { mut v =>
+        v.spacer("before", .Fill, .Fixed { pt: 1.0 })
+        v.rect("dot", ui.Box { w: .Fixed { pt: 16.0 }, h: .Fixed { pt: 16.0 }, style: knob })
+        v.spacer("after", .Fill, .Fixed { pt: 1.0 })
+    }
+    v.end(move g)
+    if s.said != "" { v.describe(if s.disabled { ui.DISABLED } else { 0 }, s.said) }
+    else { v.describe_range(s.value, s.min, s.max, !s.disabled, true) }
+}
+
+/// What `body` declares, over `share` of the width there is.
+@inline
+fn shares<M>(mut v: ui.View<buk.Msg<M>>, key: str, share: f32, height: f32, pad: ui.Insets, body: |mut ui.View<buk.Msg<M>>| -> ()) {
+    let h: ui.Sizing = if height > 0.0 { .Fixed { pt: height } } else { .Fill }
+    let g = v.open_row(key, ui.Box { h, pad })
+    let cols = v.open_grid("cols", ui.Box { h: .Fill }, [.Fr { n: share + 0.00001 }, .Fr { n: 1.00001 - share }])
+    body(mut v)
+    v.end(move cols)
+    v.end(move g)
+}
+
+/// A line of settings: its name, a slider, the value as words (`said`).
+pub fn slider_row<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, s: buk.Slider, name_width: f32, edited: |buk.Slid| -> M) {
+    let dim = v.style(ui.Style { color: .Some(k.t.ink), font: buk.font(.Strong, buk.TEXT_BODY), opacity: if s.disabled { 0.45 } else { 1.0 } })
+    let g = v.open_row(key, ui.Box { h: .Fixed { pt: 36.0 }, gap: 14.0, align: .Center })
+    v.text_box("name", s.name, .Fixed { pt: name_width }, .Fixed { pt: line(buk.TEXT_BODY) }, dim)
+    v.decorative()
+    slider(k, mut v, "slider", s, edited)
+    let wide = v.measure_text(s.said, buk.font(.Strong, buk.TEXT_BODY))
+    v.row("value", ui.Box { w: .Fixed { pt: 44.0 }, justify: .End }) { mut v =>
+        v.text_box("text", s.said, .Fixed { pt: std.num.min(44.0, std.f32.ceil(wide) + 1.0) }, .Fixed { pt: line(buk.TEXT_BODY) }, dim)
+        v.decorative()
+    }
+    v.end(move g)
+}
+
+/// How far something is that takes a while. `label` says what it does and `text` how far it is, in words, over the bar;
+/// without both it is the bar alone. What can stop it is a button beside it.
+pub struct Progress {
+    /// 0 to 1.
+    value: f32 = 0.0
+    /// Nobody knows how much there is to do: a part of the bar wanders along it.
+    unknown: bool = false
+    label: str = ""
+    text: str = ""
+}
+
+pub fn progress<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, p: buk.Progress) {
+    let t = k.t
+    let to = std.num.max(0.0, std.num.min(1.0, p.value))
+    let share = v.spring("$key-share", to, buk.SLOW)
+    let line = v.style(ui.Style { bg: .Some(t.tone_2), radius: 4.0 })
+    let fill = v.style(ui.Style { bg: .Some(t.ink), radius: 4.0 })
+    let g = v.open_col(key, ui.Box { gap: 8.0 })
+    if p.label != "" || p.text != "" {
+        v.row("words", ui.Box { gap: 14.0 }) { mut v =>
+            words_cut(mut v, "label", p.label, .Strong, buk.TEXT_BODY, t.ink)
+            words(mut v, "text", p.text, .Text, buk.TEXT_BODY, t.soft)
+        }
+    }
+    v.stack("bar", ui.Box { h: .Fixed { pt: 8.0 }, style: line }) { mut v =>
+        if p.unknown {
+            // Once along the bar, and it grows and shrinks at the ends. At rest it stands in the middle, where it is
+            // not taken for an amount.
+            let turn: f32 = if t.still { 0.5 } else { (v.now_ns % 1600000000).to_f64().to_f32() / 1600000000.0 }
+            if !t.still { k.moves.with { mut m => m = true } }
+            let at = turn * turn * (3.0 - 2.0 * turn) * 1.3
+            let from = std.num.max(0.0, at - 0.3)
+            let end = std.num.min(1.0, at)
+            v.grid("part", ui.Box { h: .Fill }, [.Fr { n: from + 0.00001 }, .Fr { n: end - from + 0.00001 }, .Fr { n: 1.00001 - end }]) { mut v =>
+                v.spacer("before", .Fill, .Fixed { pt: 1.0 })
+                v.rect("dot", ui.Box { h: .Fill, min_w: 8.0, style: fill })
+                v.spacer("after", .Fill, .Fixed { pt: 1.0 })
+            }
+        } else if share > 0.0 {
+            shares(mut v, "part", share, 0.0, ui.Insets.zero()) { mut v => v.rect("fill", ui.Box { h: .Fill, min_w: 8.0, style: fill }) }
+        }
+    }
+    v.end(move g)
+    v.describe_click_label(p.label)
+    if p.text != "" { v.describe(0, p.text) } else if !p.unknown { v.describe_range(to, 0.0, 1.0) }
+}

@@ -1,0 +1,184 @@
+/// Marks, badges, settings, and what a page says: bands, the empty state.
+namespace buk
+
+/// What something is made of, or the state it is in: an icon with its word.
+pub struct Mark { icon: buk.Icon, text: str = "" }
+
+/// Marks with a plus between them, or the icons alone. The words are for the eye: the card they stand on says them in
+/// its name.
+pub fn mark_row<M>(mut v: ui.View<buk.Msg<M>>, key: str, marks: [buk.Mark], icons_only: bool, tint: ui.Color) {
+    v.row(key, ui.Box { w: .Hug, gap: if icons_only { 3.0 } else { 5.0 }, align: .Center }) { mut v =>
+        for i in 0..marks.len {
+            v.row_ix(i, ui.Box { w: .Hug, gap: 4.0, align: .Center }) { mut v =>
+                if i > 0 && !icons_only { words(mut v, "plus", "+", .Text, buk.TEXT_LABEL, tint) }
+                icon(mut v, "icon", marks[i].icon, 14.0, tint, .Mark)
+                if !icons_only { words(mut v, "text", marks[i].text, .Text, buk.TEXT_LABEL, tint) }
+            }
+        }
+    }
+}
+
+/// Marks on a picture. Of more than three only the icons fit.
+pub fn mark_pill<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, marks: [buk.Mark]) {
+    let s = v.style(ui.Style { bg: .Some(k.t.page), radius: 12.0 })
+    v.row(key, ui.Box { w: .Hug, h: .Fixed { pt: 24.0 }, align: .Center, style: s, pad: ui.Insets { left: 8.0, top: 0.0, right: 10.0, bottom: 0.0 } }) { mut v =>
+        mark_row(mut v, "marks", marks, marks.len > 3, k.t.soft)
+    }
+}
+
+/// A word on the corner of a picture.
+pub fn badge<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, text: str, glyph: buk.Icon) {
+    let s = v.style(ui.Style { bg: .Some(k.t.ink), radius: 12.0 })
+    let box = ui.Box { w: .Hug, h: .Fixed { pt: 24.0 }, gap: 5.0, align: .Center, style: s, pad: ui.Insets.xy(9.0, 0.0) }
+    v.row(key, box) { mut v =>
+        icon(mut v, "icon", glyph, 13.0, k.t.on_ink, .Check)
+        words(mut v, "text", text, .Title, buk.TEXT_TINY, k.t.on_ink)
+    }
+}
+
+/// Underlined text that acts, inside a sentence. `small` in a line of help.
+pub fn link<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, text: str, small: bool, move msg: M) {
+    let lit = lit(mut v, key, true, false)
+    let size = if small { buk.TEXT_LABEL } else { buk.TEXT_BODY }
+    let under = v.style(ui.Style { bg: .Some(if lit > 0.5 { k.t.ink } else { k.t.soft }) })
+    let g = v.open_stack(key, ui.Box { w: .Hug, h: .Fixed { pt: 24.0 } })
+    let id = v.last_id()
+    k.note(id, "", false)
+    v.on_click(.App(move msg))
+    v.describe_click_label(text)
+    ring(k, mut v, id, 4.0, 2.0, k.t.ink)
+    v.row("words", ui.Box { w: .Hug, h: .Fill, align: .Center }) { mut v => words(mut v, "text", text, .Title, size, k.t.ink) }
+    v.col("under", ui.Box { h: .Fill, pad: ui.Insets { left: 0.0, top: 20.0, right: 0.0, bottom: 3.0 } }) { mut v =>
+        v.rect("line", ui.Box { h: .Fixed { pt: 1.0 }, style: under })
+    }
+    v.end(move g)
+}
+
+/// A setting: its name and a line of help at the left, its control (what `body` declares) at the right. Without the
+/// line it is as high as a slider row, for the column beside a stage.
+pub struct Setting<M> {
+    title: str = ""
+    text: str = ""
+    /// Ends the line, and works in a disabled row too: its words and its message.
+    link: Option<(str, M)> = .None
+    /// Dims the words; the control has its own `disabled`.
+    disabled: bool = false
+    /// Why it is disabled: stands in place of the line then, not dimmed.
+    reason: str = ""
+    /// The line, or the reason, breaks into as many lines as it needs; the link stands under them.
+    wrap: bool = false
+}
+
+@inline
+pub fn setting<M: std.Clone>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, s: buk.Setting<M>, body: |mut ui.View<buk.Msg<M>>| -> ()) {
+    let g = setting_open(k, mut v, key, s)
+    let controls = v.open_row("control", ui.Box { w: .Hug, gap: 12.0, align: .Center })
+    body(mut v)
+    v.end(move controls)
+    v.end(move g)
+}
+
+fn setting_open<M: std.Clone>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, s: buk.Setting<M>) -> ui.Group {
+    let t = k.t
+    let why = s.disabled && s.reason != ""
+    let help = if why { s.reason } else { s.text }
+    let second = help != "" || s.link is .Some(_)
+    let wraps = s.wrap && help != ""
+    let dim: f32 = if s.disabled { 0.45 } else { 1.0 }
+    let title = v.style(ui.Style { color: .Some(t.ink), font: buk.font(.Strong, buk.TEXT_BODY), opacity: dim })
+    let soft = v.style(ui.Style { color: .Some(t.soft), font: buk.font(.Text, buk.TEXT_LABEL), opacity: if why { 1.0 } else { dim } })
+    let h: ui.Sizing = if wraps { .Hug } else { .Fixed { pt: if second { 60.0 } else { 36.0 } } }
+    let (gap, pad): (f32, f32) = (if second { 24.0 } else { 14.0 }, if wraps { 11.0 } else { 0.0 })
+    let g = v.open_row(key, ui.Box { h, min_h: if wraps { 60.0 } else { 0.0 }, gap, align: .Center, pad: ui.Insets.xy(0.0, pad) })
+    v.col("words", ui.Box { gap: 1.0 }) { mut v =>
+        v.text_box("title", s.title, .Fill, .Fixed { pt: line(buk.TEXT_BODY) }, title)
+        if wraps { v.text_box("line", help, .Fill, .Hug, soft) }
+        if second && (!wraps || s.link is .Some(_)) {
+            v.row("second", ui.Box { h: .Fixed { pt: line(buk.TEXT_LABEL) }, gap: 5.0, align: .Center }) { mut v =>
+                if !wraps && help != "" {
+                    // Beside a link it is as wide as its words; alone it is cut at the room there is.
+                    let w: ui.Sizing = if s.link is .Some(_) { .Hug } else { .Fill }
+                    v.text_box("line", help, w, .Fixed { pt: line(buk.TEXT_LABEL) }, soft)
+                }
+                if s.link is .Some((text, msg)) { link(k, mut v, "link", text, true, msg.clone()) }
+            }
+        }
+    }
+    g
+}
+
+/// Settings with one name on a page.
+@inline
+pub fn setting_group<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, title: str, body: |mut ui.View<buk.Msg<M>>| -> ()) {
+    let g = v.open_col(key, ui.Box {})
+    group_title(k, mut v, "title", title)
+    v.spacer("under-title", .Fixed { pt: 1.0 }, .Fixed { pt: 4.0 })
+    body(mut v)
+    v.end(move g)
+}
+
+/// A sentence about the page over its content: offline, loading, a file that could not be read, an update.
+pub struct Band<M> {
+    icon: buk.Icon = .None
+    text: str = ""
+    /// A button and its message; `main` when it is the one thing to do on the page.
+    action: Option<(str, M)> = .None
+    main: bool = false
+    /// A second, quiet button before it: "Later".
+    other: Option<(str, M)> = .None
+    /// A way to close it.
+    close: Option<M> = .None
+}
+
+pub fn band<M: std.Clone>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, b: buk.Band<M>) {
+    let s = v.style(ui.Style { bg: .Some(k.t.tone), radius: buk.RADIUS_CARD })
+    let box = ui.Box { gap: buk.GAP, align: .Center, style: s, pad: ui.Insets { left: 16.0, top: 8.0, right: 8.0, bottom: 8.0 } }
+    v.row(key, box) { mut v =>
+        icon(mut v, "icon", b.icon, 18.0, k.t.ink)
+        v.row("words", ui.Box { min_h: 32.0, align: .Center }) { mut v =>
+            words_wrap(mut v, "text", b.text, .Text, buk.TEXT_BODY, k.t.ink)
+            v.describe_live_polite()
+        }
+        if b.other is .Some((text, msg)) {
+            button(k, mut v, "other", buk.Button { text: text.clone(), kind: .Quiet, on: .Sheet }, msg.clone())
+        }
+        if b.action is .Some((text, msg)) {
+            button(k, mut v, "action", buk.Button { text: text.clone(), kind: if b.main { .Main } else { .Plain }, small: true, lifted: true }, msg.clone())
+        }
+        if b.close is .Some(msg) {
+            button(k, mut v, "close", buk.Button { icon: .Close, tip: k.texts.close_message.clone(), kind: .Quiet, on: .Sheet, small: true }, msg.clone())
+        }
+    }
+}
+
+/// What a page says when it has nothing to show, and what to do about it.
+pub struct Empty<M> {
+    title: str = ""
+    text: str = ""
+    main: Option<(str, M)> = .None
+    other: Option<(str, M)> = .None
+}
+
+pub fn empty<M: std.Clone>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, e: buk.Empty<M>) {
+    let top: f32 = if k.t.low { 48.0 } else { 84.0 }
+    v.col(key, ui.Box { align: .Center, pad: ui.Insets { left: 0.0, top, right: 0.0, bottom: 48.0 } }) { mut v =>
+        centred(mut v, "title", e.title, .H2, buk.TEXT_H2, k.t.ink)
+        v.describe_heading()
+        v.spacer("space", .Fixed { pt: 1.0 }, .Fixed { pt: 8.0 })
+        centred(mut v, "text", e.text, .Text, buk.TEXT_BODY, k.t.soft)
+        if e.main is .Some(_) || e.other is .Some(_) {
+            v.row("actions", ui.Box { w: .Hug, gap: 8.0, pad: ui.Insets { left: 0.0, top: 20.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                if e.other is .Some((text, msg)) { button(k, mut v, "other", buk.Button { text: text.clone() }, msg.clone()) }
+                if e.main is .Some((text, msg)) { button(k, mut v, "main", buk.Button { text: text.clone(), kind: .Main }, msg.clone()) }
+            }
+        }
+    }
+}
+
+/// Text in the middle, on as many lines as it needs.
+fn centred<M>(mut v: ui.View<buk.Msg<M>>, key: str, text: str, cut: buk.Cut, size: f32, color: ui.Color) {
+    let font = buk.font(cut, size)
+    font.align = .Center
+    let s = v.style(ui.Style { color: .Some(color), font })
+    v.text_box(key, text, .Fill, .Hug, s)
+}

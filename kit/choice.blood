@@ -1,0 +1,201 @@
+/// Rows of choices: chips, segments, and the switch.
+namespace buk
+
+/// One choice of a row: its text, or an icon with the text as its tooltip.
+pub struct Choice {
+    text: str = ""
+    icon: buk.Icon = .None
+    /// An icon before the text.
+    mark: buk.Icon = .None
+    /// What it does when the text alone does not say it, e.g. why it is disabled.
+    tip: str = ""
+    disabled: bool = false
+}
+
+/// A row of filters. `current` is the chosen one, -1 none.
+pub struct Chips {
+    name: str = ""
+    current: i64 = 0
+    on: buk.Ground = .Page
+}
+
+/// 2 to 4 short choices, one of them chosen. `low` is for a dock: items of 28 points.
+pub struct Segments {
+    name: str = ""
+    current: i64 = 0
+    low: bool = false
+    on: buk.Ground = .Page
+}
+
+@derive(Copy)
+struct Item {
+    chosen: bool
+    skip: bool
+    row: ui.Id
+    left: ui.Id
+    right: ui.Id
+    rest: ui.Color
+    over: ui.Color
+    pad: f32
+    least: f32
+    size: f32
+    height: f32
+    radius: f32
+    checkbox: bool
+}
+
+/// The space for the strong text is always kept, so nothing moves when another one is chosen.
+priv fn item<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, i: u64, c: buk.Choice, a: buk.Item, move msg: M) {
+    let key = "c$i"
+    let t = k.t
+    let lit = lit(mut v, key, !c.disabled, false)
+    let on = v.spring("$key-on", if a.chosen { 1.0 } else { 0.0 }, buk.FAST)
+    let only_icon = !(c.icon is .None)
+    let lead: f32 = if c.mark is .None { 0.0 } else { 23.0 }
+    let inner = if only_icon { 18.0 } else { lead + v.measure_text(c.text, buk.font(.Title, a.size)) }
+    let w = std.num.max(a.least, std.f32.ceil(inner) + 2.0 * a.pad)
+    let ink = t.soft.mix_srgb(t.ink, lit).mix_srgb(t.on_ink, on)
+    let style = v.style(ui.Style {
+        bg: .Some(a.rest.mix_srgb(a.over, lit).mix_srgb(t.ink, on))
+        radius: a.radius
+        opacity: if c.disabled { 0.45 } else { 1.0 }
+    })
+    let box = ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: a.height }, gap: 7.0, align: .Center, justify: .Center, style }
+    let tip = if c.tip != "" { c.tip.clone() } else if only_icon { c.text.clone() } else { "" }
+    control(k, mut v, key, c.text, box, buk.Ways { tip, enabled: !c.disabled, skip: a.skip, row: a.row, radius: a.radius }, move msg) { mut v =>
+        if only_icon {
+            icon(mut v, "icon", c.icon, 18.0, ink)
+        } else {
+            icon(mut v, "mark", c.mark, 16.0, ink, .Mark)
+            words(mut v, "text", c.text, if a.chosen { .Title } else { .Strong }, a.size, ink)
+        }
+    }
+    if a.checkbox { v.describe_switch(a.chosen) } else { v.describe_radio(a.chosen) }
+    if !a.left.is_none() { v.on_key(.Left, ui.Mods {}, .Kit(.Focus { id: a.left })) }
+    if !a.right.is_none() { v.on_key(.Right, ui.Mods {}, .Kit(.Focus { id: a.right })) }
+}
+
+/// The nearest item that is not disabled, `by` steps from `i`.
+priv fn beside(row: ui.Id, choices: [buk.Choice], i: u64, by: i64) -> ui.Id {
+    let to = i.to_i64() + by
+    while to >= 0 && to < choices.len.to_i64() {
+        if !choices[to.to_u64()].disabled { return row.child("c$to") }
+        to += by
+    }
+    ui.NO_KEY
+}
+
+/// A row of chips, one of them chosen. One Tab stop; the arrows move, Enter and Space choose. `picked` gives the message
+/// for a choice.
+@inline
+pub fn chips<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, c: buk.Chips, choices: [buk.Choice], picked: |i64| -> M) {
+    let g = chips_open(mut v, key)
+    let row = v.last_id()
+    for i in 0..choices.len {
+        let at = i.to_i64()
+        chip(k, mut v, row, c, choices, i, at == c.current, chip_stop(k, row, choices, c.current, false), false, picked(at))
+    }
+    v.end(move g)
+    v.describe_pane_title(c.name)
+}
+
+/// Choices that can be on together, each a switch of its own: `on_now` has one value for each. One Tab stop, with arrows.
+@inline
+pub fn toggle_chips<M>(
+    k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, c: buk.Chips, choices: [buk.Choice], on_now: [bool], toggled: |i64| -> M,
+) {
+    let g = chips_open(mut v, key)
+    let row = v.last_id()
+    for i in 0..choices.len {
+        let on = i < on_now.len && on_now[i]
+        chip(k, mut v, row, c, choices, i, on, chip_stop(k, row, choices, 0, true), true, toggled(i.to_i64()))
+    }
+    v.end(move g)
+    v.describe_pane_title(c.name)
+}
+
+fn chips_open<M>(mut v: ui.View<buk.Msg<M>>, key: str) -> ui.Group {
+    v.open_row(key, ui.Box { w: .Hug, h: .Fixed { pt: 32.0 }, gap: 4.0 })
+}
+
+/// The item Tab goes to; -1: with that one disabled every item is a stop, or the row would be out of reach.
+fn chip_stop<M>(k: buk.Kit<M>, row: ui.Id, choices: [buk.Choice], current: i64, remembers: bool) -> i64 {
+    let at = std.num.max(0, current)
+    if remembers && k.stops.get_view(row) is .Some(id) {
+        for i in 0..choices.len { if row.child("c$i") == id { at = i.to_i64() } }
+    }
+    if at >= choices.len.to_i64() || choices[at.to_u64()].disabled { -1 } else { at }
+}
+
+fn chip<M>(
+    k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, row: ui.Id, c: buk.Chips, choices: [buk.Choice], i: u64, chosen: bool, stop: i64,
+    checkbox: bool, move msg: M,
+) {
+    let t = k.t
+    let sheet = c.on is .Sheet
+    item(k, mut v, i, choices[i], buk.Item {
+        chosen, skip: stop >= 0 && stop != i.to_i64(), row: if checkbox { row } else { ui.NO_KEY }
+        left: beside(row, choices, i, -1), right: beside(row, choices, i, 1)
+        rest: if sheet { t.tone } else { t.tone.with_alpha(0.0) }
+        over: if sheet { t.tone_2 } else { t.tone }
+        pad: if t.narrow { 10.0 } else { 12.0 }
+        least: 0.0, size: buk.TEXT_BODY, height: 32.0, radius: buk.RADIUS_CONTROL, checkbox
+    }, move msg)
+}
+
+/// 2 to 4 short choices on one ground. One Tab stop; the arrows move, Enter and Space choose.
+@inline
+pub fn segments<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, s: buk.Segments, choices: [buk.Choice], picked: |i64| -> M) {
+    let ground = v.style(ui.Style { bg: .Some(if s.on is .Pop { k.t.pop_tone } else { k.t.tone }), radius: buk.RADIUS_CARD })
+    let g = v.open_row(key, ui.Box { w: .Hug, h: .Fixed { pt: if s.low { 34.0 } else { 40.0 } }, gap: 2.0, pad: ui.Insets.all(3.0), style: ground })
+    let row = v.last_id()
+    let stop = chip_stop(k, row, choices, s.current, false)
+    for i in 0..choices.len { segment(k, mut v, row, s, choices, i, stop, picked(i.to_i64())) }
+    v.end(move g)
+    v.describe_pane_title(s.name)
+}
+
+fn segment<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, row: ui.Id, s: buk.Segments, choices: [buk.Choice], i: u64, stop: i64, move msg: M) {
+    let none = k.t.tone.with_alpha(0.0)
+    item(k, mut v, i, choices[i], buk.Item {
+        chosen: i.to_i64() == s.current, skip: stop >= 0 && stop != i.to_i64(), row: ui.NO_KEY
+        left: beside(row, choices, i, -1), right: beside(row, choices, i, 1)
+        rest: none, over: none
+        pad: if s.low { 8.0 } else { 13.0 }
+        least: if s.low { 40.0 } else { 36.0 }
+        size: buk.TEXT_SMALL, height: if s.low { 28.0 } else { 34.0 }, radius: 9.0, checkbox: false
+    }, move msg)
+}
+
+/// On or off, applied at once. `text` stands left of it; without one, `name` says what it switches.
+pub struct Switch {
+    checked: bool = false
+    text: str = ""
+    name: str = ""
+    tip: str = ""
+    disabled: bool = false
+}
+
+/// `toggled` gives the message for the other state.
+@inline
+pub fn switch<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, s: buk.Switch, toggled: |bool| -> M) {
+    switch_draw(k, mut v, key, s, toggled(!s.checked))
+}
+
+fn switch_draw<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, s: buk.Switch, move msg: M) {
+    let t = k.t
+    let on = v.spring("$key-on", if s.checked { 1.0 } else { 0.0 }, buk.FAST)
+    let at = v.spring("$key-at", if s.checked { 19.0 } else { 3.0 }, buk.NORMAL)
+    let dim = v.style(ui.Style { opacity: if s.disabled { 0.45 } else { 1.0 } })
+    let track = v.style(ui.Style { bg: .Some(t.tone_2.mix_srgb(t.ink, on)), radius: 11.0 })
+    let knob = v.style(ui.Style { bg: .Some(t.soft.mix_srgb(t.on_ink, on)), radius: 8.0 })
+    let name = if s.name != "" { s.name } else { s.text }
+    let box = ui.Box { w: .Hug, h: .Fixed { pt: 32.0 }, gap: 10.0, align: .Center, style: dim }
+    control(k, mut v, key, name, box, buk.Ways { tip: s.tip.clone(), enabled: !s.disabled }, move msg) { mut v =>
+        if s.text != "" { words(mut v, "text", s.text, .Strong, buk.TEXT_SMALL, t.ink) }
+        v.row("track", ui.Box { w: .Fixed { pt: 38.0 }, h: .Fixed { pt: 22.0 }, style: track, pad: ui.Insets { left: at, top: 3.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+            v.rect("knob", ui.Box { w: .Fixed { pt: 16.0 }, h: .Fixed { pt: 16.0 }, style: knob })
+        }
+    }
+    v.describe_switch(s.checked)
+}
