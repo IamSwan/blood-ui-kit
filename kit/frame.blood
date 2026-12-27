@@ -179,8 +179,9 @@ fn frame_holes<M>(sh: ui.Window, w: ui.Scene<M>, mut last: Vec<f32>) needs { buk
     last = move holes
 }
 
-/// Whether the system wants dark windows and no animation. Linux has no one place to ask, so it is dark there.
-fn system_looks() -> (bool, bool) needs { buk.Frame, buk.Host } {
+/// Whether the system wants dark windows and no animation. On Linux the desktop portal says so; a session without one is
+/// dark. A window of the kit follows this by itself.
+pub fn system_looks() -> (bool, bool) needs { buk.Frame, buk.Host } {
     if std.os.target_os() == 2 { return frame_looks() }
     let looks = Host.looks()
     (looks & LIGHT == 0, looks & REDUCE_MOTION != 0)

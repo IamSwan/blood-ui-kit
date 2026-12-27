@@ -5,6 +5,8 @@ namespace buk
 pub extern service Host {
     priv fn font(i: u32, mut out: [u8]) -> u64 = "buk_font"
     fn looks() -> u32 = "buk_looks"
+    fn window_is(host: u64) = "buk_window_is"
+    fn frame_of_system() = "buk_frame_of_system"
 }
 
 /// One of the fonts of the kit.

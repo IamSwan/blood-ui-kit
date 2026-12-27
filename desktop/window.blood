@@ -8,9 +8,9 @@ const GW_HWNDNEXT: u32 = 2
 
 /// Best effort: raises the first visible top-level window of process `pid` that is no tool window; does nothing when it
 /// has none. The request is posted, so a window that hangs can not block the caller. Windows may refuse the change of
-/// focus; the button in the taskbar then flashes.
+/// focus; the button in the taskbar then flashes. Under Wayland no app can raise a window, so this does nothing there.
 pub fn focus_process_window(pid: u32) needs { Sys } {
-    if std.os.target_os() != 2 { return }
+    if std.os.target_os() != 2 { unix_front(pid); return }
     let found = app_window(pid)
     if found == 0 { return }
     if Sys.iconic(found) != 0 { let _ = Sys.show_later(found, SW_RESTORE) }
@@ -19,7 +19,24 @@ pub fn focus_process_window(pid: u32) needs { Sys } {
 
 /// Raises the window of this app, as after a click on its tray icon.
 pub fn focus_own_window() needs { Sys } {
-    if std.os.target_os() == 2 { focus_process_window(Sys.process()) }
+    if std.os.target_os() == 2 { focus_process_window(Sys.process()) } else { unix_front(0) }
+}
+
+/// Gives the window its icon where no program file has one: the button in the panel of Linux, the Dock of macOS. Call it
+/// when the window is open. On Windows this does nothing, since the program has it; in an app bundle of macOS neither, and
+/// Wayland takes it from the `.desktop` file of the app.
+pub fn window_icon(image: IconImage) needs { Sys } { if std.os.target_os() != 2 { unix_icon(image) } }
+
+priv fn unix_icon(image: IconImage) needs { Sys } {
+    if std.os.target_os() == 2 { return }
+    let (pixels, w, h) = unix_pixels(image, 128)
+    if w > 0 { Sys.unix_icon(pixels[0..], w, h) }
+}
+
+/// 0 is this process.
+priv fn unix_front(pid: u32) needs { Sys } {
+    if std.os.target_os() == 2 { return }
+    Sys.unix_front(if pid == 0 { Sys.unix_process() } else { pid })
 }
 
 /// "Visible" alone is not enough: a console and helper windows count as visible and show nothing. They are tool windows.
@@ -41,5 +58,6 @@ pub fn allow_any_foreground() needs { Sys } {
 }
 /// Wakes the loop of the window, so that `turn` of `buk.run` comes now. Any thread may call it.
 pub fn wake() needs { Sys } {
-    if std.os.target_os() == 2 { Sys.wake_ui() }
+    if std.os.target_os() == 2 { Sys.wake_ui() } else { unix_wake() }
 }
+priv fn unix_wake() needs { Sys } { if std.os.target_os() != 2 { Sys.unix_wake() } }

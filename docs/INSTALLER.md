@@ -65,3 +65,24 @@ It returns 0 when it is done, 1 when it failed, 2 for an argument it does not kn
 4 when the app is removed but some of its data is still there. `uninstall.exe` in the folder of the app hands over to a copy
 of itself and returns at once; scripts take `QuietUninstallString` from the uninstall entry (`unins000.exe /VERYSILENT`, with
 `/DELETEDATA` when the data is to go).
+
+## macOS and Linux
+
+The setup is for Windows. `tools/package.sh` packs an app for the other two, on a machine of that system:
+
+```
+sh tools/unix.sh build app.main --release -o out/app
+sh tools/package.sh out/app "My app" my-app 0.1.0 template/app.ico out/package
+```
+
+The title is the one of the window: on Linux Blood names the window after it and after the program file, and a desktop finds the
+icon by that name. The `.ico` needs a frame of 256 px saved as PNG.
+
+- **macOS:** `My app.app` and a disk image with it and a link to Applications. An app others download has to be signed and
+  notarised by an Apple developer account, or they have to allow it in Settings > Privacy & Security. `SIGN="Developer ID
+  Application: ..."` signs it; notarise the disk image with `xcrun notarytool`. Neither was tried, for want of an account.
+- **Linux:** an archive. `./install.sh` puts the app into `~/.local/opt`, with an entry in the menu and its icons, and brings
+  an older one up to date; `./install.sh --remove` takes all of it away. `libwgpu_native` comes along, as no distribution has it.
+  The program needs a glibc at least as new as that of the machine that built it.
+
+`tools/package-test.sh` installs, starts, updates and removes both, for a build machine.

@@ -10,7 +10,11 @@ Package {
         description: "My app"
     }
     // No console window behind the app.
-    ffi: .Some { value: Ffi { windows: Link { ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"] } } }
+    ffi: .Some { value: Ffi {
+        symbols: ["app_icon", "app_icon_size"]
+        common: Link { c_sources: ["native/icon.c"], c_flags: ["-std=c23"] }
+        windows: Link { ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"] }
+    } }
     deps: [
         Dep { name: "buk", allow_ffi: true },
         Dep { name: "buk.desktop", allow_ffi: true },

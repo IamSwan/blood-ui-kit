@@ -1,0 +1,129 @@
+/// The package on macOS and Linux: the calls are in `native/`, and this packs what they take.
+namespace buk.desktop
+
+fn no_zero(s: str) -> str { std.text.replace(s, "\0", "") }
+
+/// `texts` one after the other, each ended by a zero.
+fn zeroed(texts: [str]) -> Vec<u8> {
+    let out = Vec.new<u8>()
+    for t in texts { put_zeroed(mut out, t) }
+    out
+}
+
+fn put_zeroed(mut out: Vec<u8>, text: str) {
+    let bytes: [u8] = no_zero(text)
+    for b in bytes { out.push(b) }
+    out.push(0)
+}
+
+/// The model as `buk_model_read` takes it.
+fn packed(m: TrayModel) -> Vec<u8> {
+    let out = Vec.new<u8>()
+    put_zeroed(mut out, m.tooltip)
+    pack_entries(mut out, m.menu[0..])
+    out
+}
+
+fn pack_entries(mut out: Vec<u8>, entries: [Entry]) {
+    for i in 0..entries.len {
+        match entries[i] {
+            .Command { id, text, enabled } => pack_line(mut out, 'c', enabled, false, id, text)
+            .Check { id, text, checked, enabled } => pack_line(mut out, 'k', enabled, checked, id, text)
+            .Submenu { text, entries: inner } => {
+                pack_line(mut out, 's', inner.len() > 0, false, "", text)
+                pack_entries(mut out, inner[0..])
+                pack_line(mut out, 'e', true, false, "", "")
+            }
+            .Separator => pack_line(mut out, '-', true, false, "", "")
+        }
+    }
+}
+
+priv fn pack_line(mut out: Vec<u8>, kind: u32, enabled: bool, checked: bool, id: str, text: str) {
+    out.push(kind.to_u8())
+    out.push((if enabled { 1u8 } else { 0u8 }) | (if checked { 2u8 } else { 0u8 }))
+    put_zeroed(mut out, id)
+    put_zeroed(mut out, text)
+}
+
+/// The frame of an `.ico` for a side of `want` pixels: the smallest that has them, or the largest there is. As RGBA with
+/// its size; no pixels when there is no frame this can read (PNG, or 32 bits without compression).
+fn ico_frame(ico: [u8], want: u32) -> (Vec<u8>, u32, u32) {
+    let none = (Vec.new<u8>(), 0u32, 0u32)
+    if ico.len < 6 { return none }
+    let n = le(ico, 4, 2)
+    let best = 0u32
+    let (from, size) = (0u64, 0u64)
+    for i in 0..n {
+        let at = 6 + 16 * i.to_u64()
+        if at + 16 > ico.len { return none }
+        let w = if ico[at] == 0 { 256u32 } else { ico[at].to_u32() }
+        let better = best == 0 || (if best < want { w > best } else { w >= want && w < best })
+        if !better { continue }
+        best = w
+        size = le(ico, at + 8, 4).to_u64()
+        from = le(ico, at + 12, 4).to_u64()
+    }
+    if best == 0 || from + size > ico.len || size < 40 { return none }
+    let data = ico[from..from + size]
+    if data[0] == 0x89 {
+        return try {
+            let picture = image.decode(data, image.Caps {})?
+            (picture.pixels, picture.w, picture.h)
+        } catch { _ => none }
+    }
+    let w = le(data, 4, 4)
+    let h = le(data, 8, 4) / 2
+    let count = w.to_u64() * h.to_u64()
+    if le(data, 0, 4) != 40 || le(data, 14, 2) != 32 || le(data, 16, 4) != 0 || w > 256 || h > 256 || 40 + count * 4 > data.len { return none }
+    let out = Vec.with_capacity<u8>(count * 4)
+    for y in 0..h.to_u64() { for x in 0..w.to_u64() {
+        // From the bottom row up, blue first.
+        let at = 40 + ((h.to_u64() - 1 - y) * w.to_u64() + x) * 4
+        out.push(data[at + 2])
+        out.push(data[at + 1])
+        out.push(data[at])
+        out.push(data[at + 3])
+    } }
+    (out, w, h)
+}
+
+priv fn le(b: [u8], at: u64, n: u64) -> u32 {
+    let x = 0u32
+    for i in 0..n { x = x | (b[at + i].to_u32() << (8 * i.to_u32())) }
+    x
+}
+
+/// The pixels an icon shows, about `side` wide; without any, the system shows the icon of the app.
+fn unix_pixels(image: IconImage, side: u32) -> (Vec<u8>, u32, u32) {
+    match image {
+        .Resource { .. } => (Vec.new<u8>(), 0, 0)
+        .Rgba { data, width, height } => if data.len() == width.to_u64() * height.to_u64() * 4 { (data.clone(), width, height) } else { (Vec.new<u8>(), 0, 0) }
+        .Ico { data } => ico_frame(data[0..], side)
+    }
+}
+
+fn unix_event(tray: u64) -> Option<TrayEvent> needs { Sys } {
+    if std.os.target_os() == 2 { return .None }
+    let id = Vec.filled(1024, 0u8)
+    let got = Sys.unix_tray_next(tray, mut id[0..], 1024)
+    if got == 0 { return .None }
+    let text = std.text.from_utf8_lossy(id[0..(got >> 8).to_u64()])
+    match got & 0xFF {
+        1 => .Some(.Click)
+        2 => .Some(.Chosen { id: text })
+        _ => .Some(.NoticeClicked { id: text })
+    }
+}
+
+fn unix_take(app_id: str, signal: bool) -> Option<InstanceGuard> needs { Sys } fails { Error } {
+    if std.os.target_os() == 2 { fail other("one instance") }
+    if app_id.len() == 0 || std.text.contains(app_id, "\\") || std.text.contains(app_id, "\0") || app_id.ends_with(".launched") {
+        fail Error { what: "an app id is not empty, has no backslash and does not end in .launched" }
+    }
+    let code = 0i32
+    let lock = Sys.unix_lock(app_id, app_id.len(), if signal { 1 } else { 0 }, mut code)
+    if code != 0 { fail Error { what: "one instance: the lock", code: code.to_u32() } }
+    if lock == 0 { return .None }
+    .Some(InstanceGuard { lock, launched: if signal { 1 } else { 0 }, stop: 0, told: std.sync.Shared.new_atomic<bool>(false), ear: .None })
+}

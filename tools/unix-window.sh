@@ -28,7 +28,32 @@ if [ "$(uname -s)" = Darwin ]; then
     red=$(red "$shots/5-system-dark.png"); echo "the system is dark: $red"; test "$red" -lt 60
     defaults delete -g AppleInterfaceStyle; sleep 3
     pixel=$(red "$shots/6-system-light.png")
-    out/window $app close
+    # Reduced motion.
+    # The machines of GitHub have it on.
+    looks=$(./out/gallery --looks); echo "looks: $looks, reduceMotion: $(defaults read com.apple.universalaccess reduceMotion || true)"
+    for want in moving still; do
+        defaults write com.apple.universalaccess reduceMotion -bool $([ $want = still ] && echo true || echo false) || { echo "this machine does not let a script change reduced motion"; break; }
+        sleep 2; looks=$(./out/gallery --looks); echo "looks, set to $want: $looks"; test "$looks" = "light $want"
+    done
+    # What a screen reader finds, and a press by it.
+    out/window $app tree | tee "$shots/tree.txt"
+    grep -q '"Start at login"' "$shots/tree.txt"
+    out/window $app press "Start at login"; sleep 1
+    entry=~/Library/LaunchAgents/my-app.plist
+    plutil -lint "$entry"; plutil -p "$entry"
+    screencapture -x "$shots/7-switch.png"
+    out/window $app press "Start at login"; sleep 1; test ! -e "$entry"
+    # The icon of the menu bar: closing hides the window, a second launch and "Open" bring it back, "Quit" ends the app.
+    out/window $app tray
+    out/window $app close; sleep 1
+    screencapture -x "$shots/8-hidden.png"
+    if out/window $app; then echo "the window is still there"; exit 1; fi
+    kill -0 $app
+    ./out/app; sleep 1; echo "a second launch: $(out/window $app)"; out/window $app > /dev/null
+    out/window $app close; sleep 1
+    out/window $app tray Open 1 & sleep 1.6; screencapture -x "$shots/9-menu.png"; wait $!; sleep 1
+    echo "after \"Open\": $(out/window $app)"; out/window $app > /dev/null
+    out/window $app tray Quit
 else
     id=$(xdotool search --onlyvisible --name 'My app' | head -n 1)
     xwininfo -id "$id"

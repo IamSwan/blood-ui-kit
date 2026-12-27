@@ -256,12 +256,15 @@ pub fn Kit.run<S, M: std.Clone + std.Storable>(
     let none = ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 }
     let events = [none; 32]
     let wait: u64 = 0
+    buk.Host.window_is(sh.core.host_handle())
     while !w.quit {
         let n = sh.poll_window(wait, mut events, mut w, ui.OutlineText {})
         let alive = true
         for i in 0..n {
             if (events[i].mods & ui.engine.MOD_REPEAT) != 0 && k.holds_event(events[i]) { continue }
             if events[i].kind == ui.engine.EV_KEY && events[i].a >= 63232 && events[i].a <= 63235 { k.arrow() }
+            // A click on the icon in the Dock wants the window.
+            if events[i].kind == ui.EV_REOPEN { sh.set_visible(true) }
             // The end of the session is no question.
             if events[i].kind == ui.engine.EV_QUIT && events[i].mods == 0 && k.asks_close {
                 k.closing = true
@@ -315,6 +318,7 @@ pub fn Kit.run<S, M: std.Clone + std.Storable>(
         if k.framed { frame_holes(sh, w, mut k.holes) }
         wait = k.patience(w)
     }
+    buk.Host.window_is(0)
 }
 
 /// Tells the system where the text is that an input method works on.

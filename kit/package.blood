@@ -12,5 +12,6 @@ Package {
         common: Link { c_sources: ["native/assets.c", "native/looks.c"], c_flags: ["-std=c23"] }
         windows: Link { libs: ["user32", "comctl32"] }
         macos: Link { frameworks: ["CoreFoundation"] }
+        linux: Link { libs: ["wayland-client"] }
     } }
 }

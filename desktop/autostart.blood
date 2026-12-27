@@ -1,4 +1,5 @@
-/// Start with the session of the user: the `Run` key of `HKEY_CURRENT_USER`, without admin rights.
+/// Start with the session of the user, without admin rights: the `Run` key of `HKEY_CURRENT_USER`, a launch agent of the
+/// user on macOS, an entry of `~/.config/autostart` on Linux.
 namespace buk.desktop
 
 const HKCU: u64 = 0xFFFF_FFFF_8000_0001
@@ -13,26 +14,35 @@ const REG_BINARY: u32 = 3
 const QUOTE: u32 = 34
 const BACKSLASH: u32 = 92
 
-/// One entry: a name in the `Run` key and the command it runs.
+/// One entry: a name and the command it runs.
 pub struct Autostart {
     priv name: str
+    /// The program and its arguments, each ended by a zero.
+    priv parts: Vec<u8>
+    /// The same as one line of Windows.
     priv command: str
 }
 
-/// The entry `name` that runs `exe` (normally `current_exe()`) with `args`. Writes nothing.
+/// The entry `name` (outside Windows also the name of its file) that runs `exe` (normally `current_exe()`) with `args`. Writes nothing.
 pub fn Autostart.new(name: str, exe: str, args: [str]) -> Autostart fails { Error } {
     refuse("autostart")?
     let zero = std.text.contains(name, "\0") || std.text.contains(exe, "\0")
     for a in args { if std.text.contains(a, "\0") { zero = true } }
-    if name.len() == 0 || std.text.contains(exe, "\"") || zero {
-        fail Error { what: "autostart: an empty name, a quote in the path of the program, or a zero" }
+    let line = std.text.contains(name, "\n")
+    if std.os.target_os() == 2 { if std.text.contains(exe, "\"") { zero = true } } else {
+        if line || std.text.contains(name, "/") || name.starts_with(".") { zero = true }
     }
-    Autostart { name: name.clone(), command: command_line(exe, args) }
+    if name.len() == 0 || zero {
+        fail Error { what: "autostart: an empty name, a sign that a name or a path can not have, or a zero" }
+    }
+    let parts = zeroed([exe.clone()])
+    for a in args { put_zeroed(mut parts, a) }
+    Autostart { name: name.clone(), parts, command: command_line(exe, args) }
 }
 
-/// Whether the entry is there and was not turned off in Task Manager.
+/// Whether the entry is there and was not turned off in Task Manager (or in the settings of a Linux desktop).
 pub fn Autostart.is_enabled(a: Autostart) -> bool needs { Sys } fails { Error } {
-    if std.os.target_os() != 2 { fail other("autostart") }
+    if std.os.target_os() != 2 { return unix_start(a, .None)? }
     if read(RUN, a.name)? is .None { return false }
     match read(APPROVED, a.name)? {
         .None => true
@@ -47,9 +57,21 @@ pub fn Autostart.is_enabled(a: Autostart) -> bool needs { Sys } fails { Error } 
 
 /// Writes or removes the entry. Both forget what Task Manager said about it.
 pub fn Autostart.set_enabled(a: Autostart, on: bool) needs { Sys } fails { Error } {
-    if std.os.target_os() != 2 { fail other("autostart") }
+    if std.os.target_os() != 2 {
+        let _ = unix_start(a, .Some(on))?
+        return
+    }
     remove(APPROVED, a.name)?
     if on { write(RUN, a.name, REG_SZ, bytes_of(wide(a.command)[0..])[0..])? } else { remove(RUN, a.name)? }
+}
+
+/// Reads the entry, or writes it as `set` says. Gives whether it is on.
+priv fn unix_start(a: Autostart, set: Option<bool>) -> bool needs { Sys } fails { Error } {
+    if std.os.target_os() == 2 { fail other("autostart") }
+    let name = zeroed([a.name.clone()])
+    let got = if set is .Some(on) { -Sys.unix_start_set(name[0..], a.parts[0..], a.parts.len(), if on { 1 } else { 0 }) } else { Sys.unix_start_on(name[0..]) }
+    if got < 0 { fail Error { what: if set is .None { "autostart: read the entry" } else { "autostart: write the entry" }, code: (-got).to_u32() } }
+    if set is .Some(on) { on } else { got == 1 }
 }
 
 /// When it is on, writes the entry again with this path, so a portable program that was moved keeps starting. Gives
@@ -60,9 +82,17 @@ pub fn Autostart.refresh(a: Autostart) -> bool needs { Sys } fails { Error } {
     on
 }
 
-/// Where the running program is.
+priv fn unix_exe() -> str needs { Sys } fails { Error } {
+    if std.os.target_os() == 2 { fail other("the path of the program") }
+    let path = Vec.filled(4096, 0u8)
+    let n = Sys.unix_exe(mut path[0..], 4096)
+    if n == 0 { fail Error { what: "the path of the program" } }
+    std.text.from_utf8_lossy(path[0..n])
+}
+
+/// Where the running program is; for an AppImage, the file of the image.
 pub fn current_exe() -> str needs { Sys } fails { Error } {
-    if std.os.target_os() != 2 { fail other("the path of the program") }
+    if std.os.target_os() != 2 { return unix_exe()? }
     let path = Vec.filled(32768, 0u16)
     let n = Sys.module_file(0, mut path[0..], 32768)
     if n == 0 { fail Error { what: "the path of the program", code: Sys.last_error() } }

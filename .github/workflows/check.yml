@@ -41,7 +41,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq clang-19 lld-19 libwayland-dev libfreetype-dev libharfbuzz-dev libfontconfig-dev libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libxcb-randr0-dev mesa-vulkan-drivers xvfb x11-utils imagemagick xdotool wmctrl openbox
+          sudo apt-get install -y -qq clang-19 lld-19 libwayland-dev libfreetype-dev libharfbuzz-dev libfontconfig-dev libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libxcb-randr0-dev mesa-vulkan-drivers xvfb x11-utils imagemagick xdotool wmctrl openbox xdg-desktop-portal xdg-desktop-portal-gtk dconf-gsettings-backend gsettings-desktop-schemas libglib2.0-bin desktop-file-utils xfce4-panel sway waybar grim adwaita-icon-theme fonts-dejavu-core libwayland-bin patchelf weston xwayland
           curl -fsSL -o /tmp/wgpu.zip https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.1.1/wgpu-linux-x86_64-release.zip
           sudo unzip -q -o /tmp/wgpu.zip -d /usr/local
           sudo ldconfig
@@ -54,6 +54,25 @@ jobs:
             xvfb-run -a -s '-screen 0 1280x900x24' sh -c 'openbox & sleep 1; sh tools/unix-window.sh out/shots/window'
           else
             sh tools/unix-window.sh out/shots/window
+          fi
+      - name: A session of Linux with a panel, X11
+        if: runner.os == 'Linux' && !cancelled()
+        run: xvfb-run -a -s '-screen 0 1280x900x24' dbus-run-session -- sh tools/linux-session.sh x11 out/shots/x11
+      - name: A session of Linux with a panel, Wayland
+        if: runner.os == 'Linux' && !cancelled()
+        run: |
+          export XDG_RUNTIME_DIR=$(mktemp -d); chmod 700 $XDG_RUNTIME_DIR
+          dbus-run-session -- sh tools/linux-session.sh wayland out/shots/wayland
+      - name: A desktop of Wayland that draws no frames
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: dbus-run-session -- sh tools/linux-frame.sh out/shots/frame
+      - name: A package of the template, installed and removed
+        if: ${{ !cancelled() }}
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a -s '-screen 0 1280x900x24' dbus-run-session -- sh tools/package-test.sh out/shots/package
+          else
+            sh tools/package-test.sh out/shots/package
           fi
       - uses: actions/upload-artifact@v4
         if: always()

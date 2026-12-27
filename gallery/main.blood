@@ -273,6 +273,11 @@ pub fn main() -> u8 {
         if a.len() > 1 && a[0] == "--shots" {
             return try { shots(a[1], if a.len() > 2 { a[2] } else { "" })? } catch { std.sys.IoError { .. } => 1 }
         }
+        // What the system asks for, for the scripts in `tools/`.
+        if a.len() > 0 && a[0] == "--looks" {
+            let (dark, still) = buk.system_looks()
+            return try { std.sys.Stdio.write_out("${if dark { "dark" } else { "light" }} ${if still { "still" } else { "moving" }}\n")?; 0 } catch { std.sys.IoError { .. } => 1 }
+        }
         let s = State.new()
         let fixed = a.len() > 0 && a[0] == "--small"
         let ok = try {

@@ -1,4 +1,4 @@
-/// What the package calls of Windows.
+/// What the package calls of the system.
 namespace buk.desktop
 
 /// Why the system said no.
@@ -6,7 +6,7 @@ namespace buk.desktop
 pub struct Error {
     /// What was tried.
     what: str
-    /// The number Windows gave; 0 when the kit refused by itself.
+    /// The number the system gave; 0 when the kit refused by itself.
     code: u32 = 0
 }
 
@@ -16,6 +16,29 @@ struct Message { hwnd: u64, msg: u32, gap: u32, wp: u64, lp: i64, time: u32, x: 
 
 /// An app provides this next to the hosts of the window.
 pub shareable extern service Sys {
+    // macOS and Linux, from `native/`. Texts end with a zero there.
+    priv fn unix_wake() = "buk_unix_wake"
+    priv fn unix_front(pid: u32) = "buk_unix_front"
+    priv fn unix_icon(@ptr pixels: [u8], w: u32, h: u32) = "buk_unix_icon"
+    priv fn unix_process() -> u32 = "buk_unix_process"
+    priv fn unix_exe(@ptr mut path: [u8], size: u64) -> u64 = "buk_unix_exe"
+    priv fn unix_lock(@ptr id: [u8], size: u64, signal: u32, mut code: i32) -> u64 = "buk_unix_lock"
+    priv fn unix_lock_listen(lock: u64) -> i32 = "buk_unix_lock_listen"
+    priv fn unix_lock_told(lock: u64) -> u32 = "buk_unix_lock_told"
+    priv fn unix_lock_close(lock: u64) = "buk_unix_lock_close"
+    priv fn unix_start_on(@ptr name: [u8]) -> i32 = "buk_unix_start_on"
+    priv fn unix_start_set(@ptr name: [u8], @ptr args: [u8], size: u64, on: u32) -> i32 = "buk_unix_start_set"
+    priv fn unix_start_text(@ptr name: [u8], @ptr mut text: [u8], size: u64) -> u64 = "buk_unix_start_text"
+    priv fn unix_start_in_test(on: u32) = "buk_unix_start_in_test"
+    priv fn unix_tray_open(@ptr model: [u8], size: u64, @ptr pixels: [u8], w: u32, h: u32) -> u64 = "buk_unix_tray_open"
+    priv fn unix_tray_set(tray: u64, @ptr model: [u8], size: u64) = "buk_unix_tray_set"
+    priv fn unix_tray_icon(tray: u64, @ptr pixels: [u8], w: u32, h: u32) = "buk_unix_tray_icon"
+    priv fn unix_tray_notify(tray: u64, @ptr what: [u8]) = "buk_unix_tray_notify"
+    priv fn unix_tray_next(tray: u64, @ptr mut id: [u8], size: u64) -> i64 = "buk_unix_tray_next"
+    priv fn unix_tray_there(tray: u64) -> u32 = "buk_unix_tray_there"
+    priv fn unix_tray_close(tray: u64) = "buk_unix_tray_close"
+    priv fn unix_tray_pick(tray: u64, @ptr id: [u8]) -> u32 = "buk_unix_tray_pick"
+
     @target(os: "windows") priv fn wake_ui() = "blood_win_wake_ui"
     @target(os: "windows") priv fn last_error() -> u32 = "GetLastError"
     @target(os: "windows") priv fn close(handle: u64) -> i32 = "CloseHandle"
@@ -80,10 +103,10 @@ pub shareable extern service Sys {
 }
 
 /// Whether this system has what the package does.
-pub fn supported() -> bool { std.os.target_os() == 2 }
+pub fn supported() -> bool { std.os.target_os() <= 2 }
 
-/// Whoever calls this asks for Windows in its own body first: that is how Blood leaves the rest out of a program for
-/// another system.
+/// A function that calls Windows asks for it in its own body first, and one that calls `native/` asks that it is not
+/// Windows: that is how Blood leaves the rest out of a program for another system.
 fn other(what: str) -> Error { Error { what: "${what}: not on this system" } }
 
 fn refuse(what: str) fails { Error } {

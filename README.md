@@ -1,8 +1,8 @@
 # blood-ui-kit
 
 One look and one set of widgets for desktop apps in [Blood](https://github.com/anomalyco/blood) 0.0.24: warm neutrals, no
-accent colour, dark and light. It comes with the window frame, the theme, short messages, a tray icon, start with Windows,
-one instance per Windows session, and an installer.
+accent colour, dark and light. It comes with the window frame, the theme, short messages, a tray icon, start with the
+system, one instance per session, and an installer.
 
 It is [native-ui-kit](https://github.com/NoxLoveYa/native-ui-kit) 2.5.1 written again in Blood: the same screens to about a
 pixel, the same keys, the same installer. `docs/DESIGN.md` ends with what differs.
@@ -35,15 +35,15 @@ installer\build.ps1                              # the sample setup, into out\se
 
 ## Start an app
 
-Copy the folder `template/`. It is a window with a settings page (theme, start with Windows), a tray icon with "Open" and
+Copy the folder `template/`. It is a window with a settings page (theme, start with the system), a tray icon with "Open" and
 "Quit", and one instance: a second start brings the first to the front. Closing the window hides it in the tray; "Quit" ends
-the app. The settings are not saved, except "Start with Windows", which Windows keeps.
+the app. The settings are not saved, except the start with the system, which the system keeps.
 
 In its `package.blood` give the package a name, and say where the kit is:
 
 ```
-Dep { name: "buk", source: .Git { url: "https://github.com/NoxLoveYa/blood-ui-kit.git", tag: "v0.1.3", path: "kit" }, caps: [.Env, .Fs], allow_ffi: true, allow_callbacks: ["buk_frame_proc"] },
-Dep { name: "buk.desktop", source: .Git { url: "https://github.com/NoxLoveYa/blood-ui-kit.git", tag: "v0.1.3", path: "desktop" }, caps: [.Scheduler], allow_ffi: true, allow_callbacks: ["buk_tray_proc"] },
+Dep { name: "buk", source: .Git { url: "https://github.com/NoxLoveYa/blood-ui-kit.git", tag: "v0.1.4", path: "kit" }, caps: [.Env, .Fs], allow_ffi: true, allow_callbacks: ["buk_frame_proc"] },
+Dep { name: "buk.desktop", source: .Git { url: "https://github.com/NoxLoveYa/blood-ui-kit.git", tag: "v0.1.4", path: "desktop" }, caps: [.Scheduler], allow_ffi: true, allow_callbacks: ["buk_tray_proc"] },
 ```
 
 Blood asks an app to allow what a package from outside does: `.Env` and `.Fs` are for the font files, `.Scheduler` is for the
@@ -100,7 +100,7 @@ pub fn main() -> u8 {
 | Folder | Package | What it is |
 |---|---|---|
 | `kit/` | `buk` | Widgets, screens, window frame, theme, reduced motion, messages, and a window without a screen for tests. |
-| `desktop/` | `buk.desktop` | Tray icon with a menu, start with Windows, one instance. It does not need `buk`. |
+| `desktop/` | `buk.desktop` | Tray icon with a menu, start with the system, one instance. It does not need `buk`. |
 | `gallery/`, `template/`, `installer/` | | Apps of this repository, not libraries. |
 
 ## Widgets
@@ -129,6 +129,10 @@ installer\test.ps1           # installs, updates and removes a test app for real
 out\gallery.exe --shots out\shots       # a picture of every screen
 ```
 
+For a build machine, as they use the screen for themselves: `tools/unix-window.sh`, `tools/linux-session.sh`,
+`tools/linux-frame.sh` and `tools/package-test.sh` use the template on macOS and Linux as a person does, and `tools\ime.ps1` types
+Japanese into the gallery with the input method of Windows.
+
 `buk.Studio` is the window without a screen these tests use. An app can test its own screens with it; docs/ARCHITECTURE.md
 shows how.
 
@@ -136,24 +140,32 @@ shows how.
 
 Windows is what the kit is made for. The widgets, the screens and the template also run on macOS (Apple silicon) and on Linux
 (x86-64). After every change the workflow builds them there, runs the tests, draws every screen, then opens the template and
-uses it with the pointer. The pictures are those of Windows but for the smoothing of letters.
+uses it with the pointer: on macOS 15, and on Ubuntu 24.04 under X11 (openbox with the panel of Xfce) and Wayland (sway with
+waybar). The pictures are those of Windows but for the smoothing of letters.
 
 | | Windows | macOS | Linux |
 |---|---|---|---|
 | Widgets, screens, keys, fonts | yes | yes | yes |
 | Frame of the window | drawn by the kit | the one of the system | the one of the system |
-| Theme of the system | followed while the app runs | followed while the app runs | no: dark until the app says otherwise |
-| Reduced motion of the system | followed while the app runs | read, but not tried | no |
-| Screen readers | tried | not tried | no: Blood has no support |
-| `buk.desktop`: tray, start with the system, one instance | yes | no | no |
-| `installer` | yes | no | no |
+| Theme and reduced motion of the system | followed while the app runs | followed while the app runs | followed while the app runs, where the desktop has a portal (`xdg-desktop-portal`); dark without one |
+| Screen readers | tried | the tree and presses, by the interface VoiceOver uses | no: Blood has no support |
+| Tray icon and its menu | yes | in the menu bar; a click opens the menu | where the panel has a tray (StatusNotifierItem) |
+| Notifications of the tray | yes | yes; a click on one is told only by an app in a bundle | yes |
+| Start with the system | `Run` key | launch agent | `~/.config/autostart` |
+| One instance, and the second start shows the first | yes | yes | yes; Wayland lets no app raise a window that is behind others |
+| For other people | `installer/`: a setup | `tools/package.sh`: an app bundle in a disk image | `tools/package.sh`: an archive with an install script |
 
-For the last two rows native-ui-kit is for Windows only too. There `buk.desktop.supported()` is false and its calls fail with an
-error; the template then does without them.
+native-ui-kit has the tray, the start with the system, one instance and the installer for Windows only. The setup stays so: it
+stands on Inno Setup; docs/INSTALLER.md has the other two.
+
+GNOME draws no frame around windows of Wayland, and Blood can't draw one. There the window opens through XWayland, which gives it
+one. GNOME also has no tray without an extension. `Tray.there()` says whether there is one; the template then ends when its window closes
+instead of hiding where nobody finds it. A program outside Windows has no icon in its file: the template carries `app.ico`
+inside and gives it to the tray and with `window_icon` to its window.
 
 `sh tools/unix.sh` fetches Blood if it is missing, then checks, tests and builds. Linux needs what
 [Blood asks for](https://github.com/anomalyco/blood/blob/v0.0.24/pkg/ui/README.md), above all `wgpu-native` v29; the
-workflow shows each step. It was tried under X11, not under Wayland.
+workflow shows each step.
 Known limit: the menu Windows opens for the window (right click on the bar) and the tray menu stay light, also in dark mode.
 
 ## Licences

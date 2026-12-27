@@ -8,8 +8,9 @@
 |---|---|
 | `kit/` | Package `buk`. `open.blood` and `run.blood`: opening a window and its loop. `frame.blood`: the frame, in Win32 calls. `kit.blood`: what the kit remembers between frames. `tokens.blood`, `fonts.blood`, `texts.blood`: values and words. `shell.blood`: bar, screens, docks. One file for each kind of widget. `studio.blood`: a window without a screen for tests. |
 | `kit/fonts/` | Hanken Grotesk with the tracking of each heading baked in, and the icons as four fonts, one for each weight of line. `tools/make_fonts.py` and `tools/make_icons.py` make them. |
-| `kit/native/assets.c` | Holds the fonts inside the program. The only C of the kit: Blood can't embed a file. |
-| `desktop/` | Package `buk.desktop`. Win32 calls written in Blood. |
+| `kit/native/assets.c` | Holds the fonts inside the program: Blood can't embed a file. |
+| `kit/native/looks.c` | The theme and the reduced motion of macOS and of the desktop portal of Linux. |
+| `desktop/` | Package `buk.desktop`. For Windows it is Win32 calls written in Blood. For macOS and Linux it is C and Objective-C in `desktop/native/`, since AppKit takes blocks and classes, and D-Bus calls with many arguments. |
 | `gallery/` | Every widget and one screen of each kind, with the tests of the widgets. |
 | `template/` | The smallest app, to copy. |
 | `installer/` | The setup window, around Inno Setup. `lumen/` is its sample app. |

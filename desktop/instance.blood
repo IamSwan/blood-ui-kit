@@ -1,7 +1,8 @@
-/// One instance per user session of Windows, told apart by an app id.
+/// One instance per user session, told apart by an app id.
 ///
-/// The id names objects of the system (`Local\<id>` is the lock), so it is not empty, has no backslash and does not end in
-/// `.launched`, the name of the signal. A build that should run beside the installed one takes another id.
+/// The id names objects of the system (`Local\<id>` is the lock on Windows, a locked file and a socket of the user
+/// elsewhere), so it is not empty, has no backslash and does not end in `.launched`, the name of the signal. A path with
+/// slashes will do. A build that should run beside the installed one takes another id.
 namespace buk.desktop
 
 const ERROR_ACCESS_DENIED: u32 = 5
@@ -20,7 +21,7 @@ pub linear struct InstanceGuard {
 /// Takes the lock only, for an app that has its own way to reach the running one. Such an app calls
 /// `allow_any_foreground` before it asks for a window. None: another instance runs, and this process should exit.
 pub fn acquire(app_id: str) -> Option<InstanceGuard> needs { Sys } fails { Error } {
-    if std.os.target_os() != 2 { fail other("one instance") }
+    if std.os.target_os() != 2 { return move unix_take(app_id, false)? }
     let name = object_name(app_id, "")?
     let lock = take_lock(name[0..])?
     if lock == 0 { return .None }
@@ -31,7 +32,7 @@ pub fn acquire(app_id: str) -> Option<InstanceGuard> needs { Sys } fails { Error
 /// first one, lets it take the foreground, and gets None. One that runs as administrator is found, but can
 /// not be told by one that does not.
 pub fn acquire_with_signal(app_id: str) -> Option<InstanceGuard> needs { Sys } fails { Error } {
-    if std.os.target_os() != 2 { fail other("one instance") }
+    if std.os.target_os() != 2 { return move unix_take(app_id, true)? }
     let signal = object_name(app_id, ".launched")?
     let name = object_name(app_id, "")?
     // The signal before the lock: who finds the lock taken then holds the same signal as the first instance, and one
@@ -56,7 +57,7 @@ pub fn acquire_with_signal(app_id: str) -> Option<InstanceGuard> needs { Sys } f
 
 /// Wakes the loop of the window at each launch, so that `turn` runs and can ask `launched`. Called once, from `start`.
 pub fn InstanceGuard.listen(mut g: InstanceGuard) needs { Sys, std.sys.Threads } fails { Error } {
-    if std.os.target_os() != 2 { fail other("one instance") }
+    if std.os.target_os() != 2 { unix_listen(g)?; return }
     if g.launched == 0 || !g.ear.is_none() { return }
     let stop = Sys.event(0, 0, 0, .None)
     if stop == 0 { fail Error { what: "one instance: an event", code: Sys.last_error() } }
@@ -79,6 +80,19 @@ pub fn InstanceGuard.listen(mut g: InstanceGuard) needs { Sys, std.sys.Threads }
     }
 }
 
+priv fn unix_listen(g: InstanceGuard) needs { Sys } fails { Error } {
+    if std.os.target_os() == 2 { fail other("one instance") }
+    let code = Sys.unix_lock_listen(g.lock)
+    if code != 0 { fail Error { what: "one instance: a thread", code: code.to_u32() } }
+}
+
+priv fn unix_launched(g: InstanceGuard) -> bool needs { Sys } {
+    if std.os.target_os() == 2 { return false }
+    Sys.unix_lock_told(g.lock) != 0
+}
+
+priv fn unix_release(lock: u64) needs { Sys } { if std.os.target_os() != 2 { Sys.unix_lock_close(lock) } }
+
 priv linear struct Ear { stop: u64, launched: u64, told: std.sync.Shared<std.sync.Atomic<bool>> }
 
 priv fn hear(move e: Ear) needs { Sys } {
@@ -93,7 +107,7 @@ priv fn hear(move e: Ear) needs { Sys } {
 
 /// Whether the app was launched again since the last time this was asked.
 pub fn InstanceGuard.launched(g: InstanceGuard) -> bool needs { Sys } {
-    if std.os.target_os() != 2 { return false }
+    if std.os.target_os() != 2 { return unix_launched(g) }
     let told = g.told.with { t => t.swap(false, .AcqRel) }
     if told { return true }
     g.launched != 0 && g.ear.is_none() && Sys.wait_one(g.launched, 0) == 0
@@ -114,11 +128,10 @@ pub fn InstanceGuard.close(move g: InstanceGuard) needs { Sys } {
     if std.os.target_os() == 2 {
         if launched != 0 { let _ = Sys.close(launched) }
         let _ = Sys.close(lock)
-    }
+    } else { unix_release(lock) }
 }
 
 priv fn object_name(app_id: str, suffix: str) -> Vec<u16> fails { Error } {
-    refuse("one instance")?
     // `x.launched` as an id would take the signal of `x` for its lock.
     if app_id.len() == 0 || std.text.contains(app_id, "\\") || std.text.contains(app_id, "\0") || app_id.ends_with(".launched") {
         fail Error { what: "an app id is not empty, has no backslash and does not end in .launched" }

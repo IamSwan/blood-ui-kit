@@ -1,0 +1,148 @@
+/// Tests of the desktop package on macOS and Linux. The entries for the start go below a folder in `/tmp`.
+namespace buk.desktop
+
+fn start_text(name: str) -> str needs { Sys } {
+    if std.os.target_os() == 2 { return "" }
+    let out = Vec.filled(8192, 0u8)
+    let n = Sys.unix_start_text(zeroed([name.clone()])[0..], mut out[0..], 8192)
+    std.text.from_utf8_lossy(out[0..n])
+}
+
+test "unix: the entry for the start is written, read and taken away" {
+    if std.os.target_os() == 2 { return }
+    provide { Sys } {
+        Sys.unix_start_in_test(1)
+        defer Sys.unix_start_in_test(0)
+        let a = Autostart.new("buk test", "/opt/a \"b\" & <c>/app", ["--tray", "", "50% $$HOME", "back\\slash"])?
+        assert !a.is_enabled()?
+        assert !a.refresh()?
+        assert start_text("buk test") == ""
+        a.set_enabled(true)?
+        let on = a.is_enabled()?
+        let text = start_text("buk test")
+        // The program was moved.
+        let moved = Autostart.new("buk test", "/new/app", [])?
+        let still = moved.refresh()?
+        let after = start_text("buk test")
+        a.set_enabled(false)?
+        let off = a.is_enabled()?
+        a.set_enabled(false)?
+        assert on && still && !off
+        if std.os.target_os() == 1 {
+            assert std.text.contains(text, "<string>/opt/a \"b\" &amp; &lt;c&gt;/app</string>\n\t\t<string>--tray</string>\n\t\t<string></string>\n\t\t<string>50% $$HOME</string>\n\t\t<string>back\\slash</string>")
+            assert std.text.contains(after, "<string>/new/app</string>\n\t</array>")
+        } else {
+            assert std.text.contains(text, "\nExec=\"/opt/a \\\\\"b\\\\\" & <c>/app\" \"--tray\" \"\" \"50%% \\\\$$HOME\" \"back\\\\\\\\slash\"\n")
+            assert std.text.contains(after, "\nExec=\"/new/app\"\n")
+        }
+    }
+}
+
+fn refused_name(name: str) -> bool {
+    try {
+        let _ = Autostart.new(name, "/app", [])?
+        false
+    } catch { Error { .. } => true }
+}
+
+test "unix: a name is a name of a file" {
+    if std.os.target_os() == 2 { return }
+    assert refused_name("") && refused_name("a/b") && refused_name(".hidden") && refused_name("a\nb") && refused_name("a\0b")
+    assert !refused_name("My app")
+}
+
+fn unix_free(id: str, signal: bool) -> bool needs { Sys } fails { Error } {
+    match move (if signal { acquire_with_signal(id)? } else { acquire(id)? }) {
+        .Some(guard) => {
+            guard.close()
+            true
+        }
+        .None => false
+    }
+}
+
+test "unix: the lock is taken until the guard is closed, and a launch is heard once" {
+    if std.os.target_os() == 2 { return }
+    provide { Sys, std.sys.Threads.Live, std.sys.Host } {
+        // Longer than a socket may be named.
+        let id = "buk-desktop-test-lock-with-a-name-that-is-much-too-long-for-the-name-of-a-socket-${Sys.unix_process()}"
+        match move acquire_with_signal(id)? {
+            .Some(guard) => {
+                let quiet = guard.launched()
+                let second = unix_free(id, true) ?? true
+                let heard = guard.launched()
+                let again = guard.launched()
+                // Now with the thread that wakes the window.
+                let ears = try { guard.listen()?; true } catch { Error { .. } => false }
+                let third = unix_free(id, true) ?? true
+                let late = false
+                for _ in 0..200 {
+                    if guard.launched() { late = true; break }
+                    std.time.sleep(std.time.millis(10))
+                }
+                let plain = unix_free(id, false) ?? true
+                guard.close()
+                assert !quiet && !second && heard && !again && ears && !third && late && !plain
+            }
+            .None => { assert false }
+        }
+        assert unix_free(id, false)?
+        // Paths, as an app takes that may be installed more than once.
+        let .Some(first) = move acquire_with_signal("/a/$id/one")? else { assert false; return }
+        let same = unix_free("/a/$id/one", true) ?? true
+        let other_one = unix_free("/a/$id/two", true) ?? false
+        first.close()
+        assert !same && other_one
+        assert unix_free("${id}b", true)?
+    }
+}
+
+fn pick(t: Tray, id: str) -> bool needs { Sys } {
+    if std.os.target_os() == 2 { return false }
+    Sys.unix_tray_pick(t.native, zeroed([id.clone()])[0..]) == 1
+}
+
+/// Puts an icon in the menu bar or the tray for a moment. On Linux it needs a session bus: `dbus-run-session`.
+test "unix: a real tray takes changes and reports what is chosen" {
+    if std.os.target_os() == 2 { return }
+    provide { Sys, std.sys.Threads.Live } {
+        let red = Vec.filled(16 * 16 * 4, 255u8)
+        let looks: Vec<Entry> = [.Check { id: "light", text: "Light", checked: true }, .Submenu { text: "More", entries: [.Command { id: "deep", text: "Deep" }] }, .Command { id: "last", text: "Last" }]
+        let t = Tray.open(.Rgba { data: move red, width: 16, height: 16 }, TrayModel { tooltip: "buk.desktop test", menu: [.Command { id: "off", text: "Off", enabled: false }, .Separator, .Submenu { text: "Looks", entries: looks }, .Command { id: "quit", text: "Quit & _go" }] })?
+        let first = t.next()
+        let picks = [pick(t, "light"), pick(t, "deep"), pick(t, "last"), pick(t, "quit"), pick(t, "off"), pick(t, "nothing")]
+        let got = Vec.new<str>()
+        while t.next() is .Some(e) { got.push("$e") }
+        t.set(TrayModel { tooltip: "changed", menu: [.Command { id: "off", text: "On" }] })
+        t.set_icon(.Resource { id: 1 })
+        let after = [pick(t, "off"), pick(t, "quit")]
+        let last = t.next()
+        t.close()
+        assert first is .None
+        assert picks == [true, true, true, true, false, false]
+        assert got.len() == 4 && std.text.contains(got[1], "deep") && std.text.contains(got[3], "quit")
+        assert after == [true, false]
+        assert last == (.Some(.Chosen { id: "off" }))
+    }
+}
+
+fn bmp(mut out: Vec<u8>, blue: u8) {
+    let head: Vec<u8> = [40, 0, 0, 0, 1, 0, 0, 0, 4, 0, 0, 0, 1, 0, 32, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    for b in head { out.push(b) }
+    for b in [blue, 2u8, 3u8, 255u8, blue + 1, 2u8, 3u8, 128u8] { out.push(b) }
+}
+
+test "an ico gives the frame that fits" {
+    let ico: Vec<u8> = [0, 0, 1, 0, 2, 0]
+    for (side, from) in [(16u8, 38u8), (32u8, 86u8)] {
+        for b in [side, side, 0u8, 0u8, 1u8, 0u8, 32u8, 0u8, 48u8, 0u8, 0u8, 0u8, from, 0u8, 0u8, 0u8] { ico.push(b) }
+    }
+    bmp(mut ico, 10)
+    bmp(mut ico, 20)
+    // The top row is the last one of the file.
+    assert ico_frame(ico[0..], 16) == ([3u8, 2, 11, 128, 3, 2, 10, 255], 1, 2)
+    assert ico_frame(ico[0..], 20) == ([3u8, 2, 21, 128, 3, 2, 20, 255], 1, 2)
+    assert ico_frame(ico[0..], 64) == ([3u8, 2, 21, 128, 3, 2, 20, 255], 1, 2)
+    let (none, w, _) = ico_frame(ico[0..60], 16)
+    assert none.len() == 0 && w == 0
+}

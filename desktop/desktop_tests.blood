@@ -1,4 +1,5 @@
-/// Tests of the desktop package. They write only entries of their own in the registry, and take them away again.
+/// Tests of the desktop package. They write only entries of their own in the registry, and take them away again. What is
+/// only of Windows ends at once elsewhere; `unix_tests.blood` has the same for the other systems.
 namespace buk.desktop
 
 fn command(id: str, text: str, enabled: bool) -> Entry { .Command { id: id.clone(), text: text.clone(), enabled } }
@@ -17,6 +18,7 @@ fn show(mut s: State, move menu: Vec<Entry>) -> str needs { Sys } {
 }
 
 test "the menu follows the model" {
+    if std.os.target_os() != 2 { return }
     provide { Sys } {
         let s = State {}
         assert show(mut s, [command("status", "Rock & Roll\tnow", false), .Separator, .Submenu { text: "Looks", entries: [mark("a", true), mark("b", false)] }, .Submenu { text: "Empty", entries: Vec.new() }]) == "1 Rock && Roll now off; -; sub Looks; > 2 a on; > 3 b; sub Empty off"
@@ -27,6 +29,7 @@ test "the menu follows the model" {
 }
 
 test "a change of texts and marks keeps the items" {
+    if std.os.target_os() != 2 { return }
     provide { Sys } {
         let s = State {}
         let _ = show(mut s, [command("status", "12:00", false), .Submenu { text: "12:00", entries: [mark("a", false)] }, command("quit", "Quit", true)])
@@ -81,6 +84,7 @@ fn run_value(name: str) -> str needs { Sys } fails { Error } {
 }
 
 test "on and off again" {
+    if std.os.target_os() != 2 { return }
     provide { Sys } {
         let name = "buk-desktop-test-round-trip-${Sys.process()}"
         let a = Autostart.new(name, "C:\\buk test\\app.exe", ["--tray"])?
@@ -97,6 +101,7 @@ test "on and off again" {
 }
 
 test "a moved program is written again, and off stays off" {
+    if std.os.target_os() != 2 { return }
     provide { Sys } {
         let name = "buk-desktop-test-refresh-${Sys.process()}"
         let old = Autostart.new(name, "C:\\old-place\\app.exe", [])?
@@ -151,6 +156,7 @@ fn free(id: str, signal: bool) -> bool needs { Sys } fails { Error } {
 }
 
 test "the lock is taken until the guard is closed, and a launch is heard once" {
+    if std.os.target_os() != 2 { return }
     provide { Sys, std.sys.Threads.Live } {
         let id = "buk-desktop-test-lock-${Sys.process()}"
         match move acquire_with_signal(id)? {
@@ -174,12 +180,15 @@ test "the lock is taken until the guard is closed, and a launch is heard once" {
             .None => { assert false }
         }
         assert free(id, false)?
+        // A path, as an app takes that may be installed more than once.
+        assert free("C:/apps/$id/app.exe", true)?
         assert refused("") && refused("a\\b") && refused("a\0b") && refused("a.launched")
     }
 }
 
 /// Puts an icon in the notification area for a moment. Clicks are sent as the shell sends them, so nothing opens.
 test "a real tray takes changes and reports clicks in their order" {
+    if std.os.target_os() != 2 { return }
     provide { Sys, std.sys.Threads.Live } {
         let red = Vec.filled(16 * 16 * 4, 255u8)
         let t = Tray.open(.Rgba { data: move red, width: 16, height: 16 }, TrayModel { tooltip: "buk.desktop test", menu: [mark("record", false)] })?

@@ -30,5 +30,7 @@ blood check template
 blood test gallery --timeout 240
 # 2: some tests are for Windows only and were refused.
 blood test kit --timeout 240 || test $? = 2
+# The tray of Linux lives on the bus of a session.
+if [ "$(uname -s)" = Linux ]; then dbus-run-session -- blood test desktop; else blood test desktop; fi
 blood build gallery.main -o out/gallery
 blood build app.main -o out/app

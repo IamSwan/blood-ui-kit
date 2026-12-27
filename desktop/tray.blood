@@ -1,4 +1,4 @@
-/// An icon in the notification area, with a menu.
+/// An icon in the notification area, with a menu: the menu bar on macOS, the tray of the panel on Linux.
 ///
 /// The app describes the menu as data (`TrayModel`) and replaces it whenever something changed. The tray has a thread of
 /// its own: the window goes on drawing while the menu is up, and a shell that hangs does not hold up the app. What the
@@ -6,6 +6,9 @@
 /// of Explorer the icon comes back by itself.
 ///
 /// While the menu is up, a model with other items takes effect when it closes; texts and check marks change at once.
+///
+/// On macOS a click on the icon opens the menu, so `TrayEvent.Click` comes only from an icon without one. On Linux the
+/// panel decides, and some desktops have no tray at all: ask `Tray.there` before a window hides in it.
 namespace buk.desktop
 
 /// Everything the tray shows besides its icon.
@@ -31,8 +34,11 @@ pub enum Entry {
 
 /// The picture of the icon.
 pub enum IconImage {
-    /// An icon of the running program, by its number. The icon a `package.blood` names is number 1.
+    /// An icon of the running program, by its number. The icon a `package.blood` names is number 1. Only a program of
+    /// Windows has some: elsewhere this is the icon of the app on macOS, and a plain one on Linux.
     Resource { id: u16 }
+    /// The bytes of an `.ico` file; the frame that fits is shown.
+    Ico { data: Vec<u8> }
     /// Pixels, row by row from the top, 4 bytes each.
     Rgba { data: Vec<u8>, width: u32, height: u32 }
 }
@@ -47,6 +53,9 @@ pub enum TrayEvent {
     /// The notification with this id was clicked.
     NoticeClicked { id: str }
 }
+
+/// Menu bars are 18 points high, at two pixels each on most screens.
+const TRAY_SIDE: u32 = 40
 
 struct Notice { id: str, title: str, text: str }
 
@@ -70,7 +79,9 @@ struct State {
 /// The icon, shown until this is closed.
 pub linear struct Tray {
     priv state: std.sync.Shared<std.sync.Mutex<State>>
-    priv thread: std.sys.Thread<()>
+    priv thread: Option<std.sys.Thread<()>>
+    /// The tray of `native/`; 0 on Windows.
+    priv native: u64
 }
 
 const WM_ICON: u32 = 0x8001
@@ -129,9 +140,10 @@ fn tray_proc(hwnd: u64, msg: u32, wp: u64, lp: i64, _id: u64, data: u64) -> i64 
     if msg == WM_ICON || msg == WM_QUIT_ASKED { 0 } else { Sys.next(hwnd, msg, wp, lp) }
 }
 
-/// Shows the icon. Without a taskbar yet (at login) this succeeds, and the icon appears when there is one.
+/// Shows the icon. Without a taskbar or a panel yet (at login) this succeeds, and the icon appears when there is one. macOS
+/// wants it from the thread of the window.
 pub fn Tray.open(move icon: IconImage, move model: TrayModel) -> Tray needs { Sys, std.sys.Threads } fails { Error } {
-    if std.os.target_os() != 2 { fail other("a tray icon") }
+    if std.os.target_os() != 2 { return move unix_open(icon, move model)? }
     let state = std.sync.Shared.new_mutex<State>(State { model: move model, image: .Some(move icon) })
     state.with_mutex { mut s => fit(mut s) }
     let ready = Sys.event(0, 1, 0, .None)
@@ -149,7 +161,7 @@ pub fn Tray.open(move icon: IconImage, move model: TrayModel) -> Tray needs { Sy
     }
     let _ = Sys.wait_one(ready, 0xFFFF_FFFF)
     let _ = Sys.close(ready)
-    let t = Tray { state: move state, thread: move thread }
+    let t = Tray { state: move state, thread: .Some(move thread), native: 0 }
     let hwnd = t.state.with_mutex { mut s => s.hwnd }
     if hwnd == 0 {
         t.close()
@@ -158,9 +170,38 @@ pub fn Tray.open(move icon: IconImage, move model: TrayModel) -> Tray needs { Sy
     move t
 }
 
+priv fn unix_open(icon: IconImage, move model: TrayModel) -> Tray needs { Sys } fails { Error } {
+    if std.os.target_os() == 2 { fail other("a tray icon") }
+    let bytes = packed(model)
+    let (pixels, w, h) = unix_pixels(icon, TRAY_SIDE)
+    let native = Sys.unix_tray_open(bytes[0..], bytes.len(), pixels[0..], w, h)
+    if native == 0 { fail Error { what: "a tray icon: not from this thread" } }
+    Tray { state: std.sync.Shared.new_mutex<State>(State { model: move model }), thread: .None, native }
+}
+
+/// Whether the user can see the icon. False on a Linux desktop without a tray, where an app should not hide its window.
+/// It can change: a panel comes later than the app at login.
+pub fn Tray.there(t: Tray) -> bool needs { Sys } {
+    if std.os.target_os() == 2 { return true }
+    Sys.unix_tray_there(t.native) != 0
+}
+
+priv fn Tray.unix_set(t: Tray, model: TrayModel) needs { Sys } {
+    if std.os.target_os() == 2 { return }
+    let changed = t.state.with_mutex { mut s =>
+        if s.model.tooltip == model.tooltip && s.model.menu == model.menu { false } else {
+            s.model = model.clone()
+            true
+        }
+    }
+    if !changed { return }
+    let bytes = packed(model)
+    Sys.unix_tray_set(t.native, bytes[0..], bytes.len())
+}
+
 /// Replaces the model. One equal to the current one does nothing.
 pub fn Tray.set(t: Tray, move model: TrayModel) needs { Sys } {
-    if std.os.target_os() != 2 { return }
+    if std.os.target_os() != 2 { t.unix_set(model); return }
     let changed = t.state.with_mutex { mut s =>
         if s.model.tooltip == model.tooltip && s.model.menu == model.menu { false } else {
             s.model = model.clone()
@@ -171,37 +212,59 @@ pub fn Tray.set(t: Tray, move model: TrayModel) needs { Sys } {
     if changed { t.wake() }
 }
 
-/// Replaces the picture. One that Windows can not load changes nothing.
+priv fn Tray.unix_icon(t: Tray, icon: IconImage) needs { Sys } {
+    if std.os.target_os() == 2 { return }
+    let (pixels, w, h) = unix_pixels(icon, TRAY_SIDE)
+    if w == 0 { if !(icon is .Resource { .. }) { return } }
+    Sys.unix_tray_icon(t.native, pixels[0..], w, h)
+}
+
+priv fn Tray.unix_notify(t: Tray, id: str, title: str, text: str) needs { Sys } {
+    if std.os.target_os() == 2 { return }
+    Sys.unix_tray_notify(t.native, zeroed([id.clone(), title.clone(), text.clone()])[0..])
+}
+
+/// Replaces the picture. One that can not be read changes nothing.
 pub fn Tray.set_icon(t: Tray, move icon: IconImage) needs { Sys } {
+    if std.os.target_os() != 2 { t.unix_icon(icon); return }
     t.state.with_mutex { mut s => s.image = .Some(icon.clone()) }
     t.wake()
 }
 
 /// Shows a notification; a click on it is `TrayEvent.NoticeClicked` with `id`. A newer one replaces it. Windows keeps 63
-/// units of UTF-16 of the title and 255 of the text.
+/// units of UTF-16 of the title and 255 of the text. macOS asks the user first whether the app may, and only an app in a
+/// bundle can hear a click on one.
 pub fn Tray.notify(t: Tray, id: str, title: str, text: str) needs { Sys } {
+    if std.os.target_os() != 2 { t.unix_notify(id, title, text); return }
     t.state.with_mutex { mut s => s.notice = .Some(Notice { id: id.clone(), title: title.clone(), text: text.clone() }) }
     t.wake()
 }
 
 /// The oldest thing the user did and the app has not asked for yet.
-pub fn Tray.next(t: Tray) -> Option<TrayEvent> {
+pub fn Tray.next(t: Tray) -> Option<TrayEvent> needs { Sys } {
+    if std.os.target_os() != 2 { return unix_event(t.native) }
     t.state.with_mutex { mut s => if s.events.len() == 0 { .None } else { .Some(s.events.remove(0) ?? TrayEvent.Click) } }
 }
 
 /// Takes the icon away, with its menu if that is up.
 pub fn Tray.close(move t: Tray) needs { Sys } {
-    let Tray { state, thread } = move t
+    let Tray { state, thread, native } = move t
+    if std.os.target_os() != 2 { unix_close(native) }
     let hwnd = state.with_mutex { mut s => {
         s.quit = true
         s.hwnd
     } }
     if std.os.target_os() == 2 { if hwnd != 0 { let _ = Sys.post(hwnd, WM_QUIT_ASKED, 0, 0) } }
-    std.sys.Thread.join(move thread)
+    match move thread {
+        .Some(thread) => std.sys.Thread.join(move thread)
+        .None => ()
+    }
     let menu = state.with_mutex { mut s => s.menu }
     if std.os.target_os() == 2 { if menu != 0 { let _ = Sys.drop_menu(menu) } }
     std.sync.Shared.release_mutex(move state)
 }
+
+priv fn unix_close(native: u64) needs { Sys } { if std.os.target_os() != 2 { Sys.unix_tray_close(native) } }
 
 priv fn Tray.wake(t: Tray) needs { Sys } {
     if std.os.target_os() != 2 { return }
@@ -330,21 +393,27 @@ priv fn load_icon(image: IconImage) -> u64 needs { Sys } {
     match image {
         // The size of small icons, from the frames the program has.
         .Resource { id } => Sys.load_image(Sys.module(0), id.to_u64(), 1, Sys.metric(49), Sys.metric(50), 0)
-        .Rgba { data, width, height } => {
-            let n = width.to_u64() * height.to_u64()
-            if n == 0 || data.len() != n * 4 { return 0 }
-            let pixels = Vec.with_capacity<u8>(n * 4)
-            for i in 0..n {
-                pixels.push(data[i * 4 + 2])
-                pixels.push(data[i * 4 + 1])
-                pixels.push(data[i * 4])
-                pixels.push(data[i * 4 + 3])
-            }
-            // The mask counts only without alpha; its rows are of whole words.
-            let mask = Vec.filled(((width.to_u64() + 15) / 16) * 2 * height.to_u64(), 0u8)
-            Sys.make_icon(0, width.to_i32(), height.to_i32(), 1, 32, mask[0..], pixels[0..])
+        .Ico { data } => {
+            let (data, w, h) = ico_frame(data[0..], Sys.metric(49).to_u32())
+            icon_of(data[0..], w, h)
         }
+        .Rgba { data, width, height } => icon_of(data[0..], width, height)
     }
+}
+
+priv fn icon_of(data: [u8], width: u32, height: u32) -> u64 needs { Sys } {
+    let n = width.to_u64() * height.to_u64()
+    if n == 0 || data.len != n * 4 { return 0 }
+    let pixels = Vec.with_capacity<u8>(n * 4)
+    for i in 0..n {
+        pixels.push(data[i * 4 + 2])
+        pixels.push(data[i * 4 + 1])
+        pixels.push(data[i * 4])
+        pixels.push(data[i * 4 + 3])
+    }
+    // The mask counts only without alpha; its rows are of whole words.
+    let mask = Vec.filled(((width.to_u64() + 15) / 16) * 2 * height.to_u64(), 0u8)
+    Sys.make_icon(0, width.to_i32(), height.to_i32(), 1, 32, mask[0..], pixels[0..])
 }
 
 fn put_u32(mut to: [u8], at: u64, x: u32) { for i in 0..4 { to[at + i] = ((x >> (8 * i.to_u32())) & 0xFF).to_u8() } }

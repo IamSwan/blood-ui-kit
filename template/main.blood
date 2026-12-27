@@ -3,10 +3,24 @@ namespace app
 
 /// What people read.
 const NAME: str = "My app"
-/// What the system knows the app by: for one instance, and for the start with Windows. No backslash.
+/// What the system knows the app by: for one instance, and for the start at login. No slash or backslash.
 const ID: str = "my-app"
-/// The entry in the start of Windows passes it, so that a login does not open the window.
+/// The start at login passes it, so that a login does not open the window.
 const HIDDEN: str = "--tray"
+
+/// The file `app.ico`, from `native/icon.c`.
+extern service Icon {
+    priv fn size() -> u64 = "app_icon_size"
+    priv fn copy(@ptr mut to: [u8]) = "app_icon"
+}
+
+fn icon() -> buk.desktop.IconImage needs { Icon } {
+    // The one that `package.blood` names.
+    if std.os.target_os() == 2 { return .Resource { id: 1 } }
+    let data = Vec.filled(Icon.size(), 0u8)
+    Icon.copy(mut data[0..])
+    .Ico { data }
+}
 
 /// What a control asks for.
 @derive(Copy, Eq)
@@ -21,7 +35,6 @@ struct State {
     /// 0 follows the system, 1 is light, 2 dark.
     theme: i64 = 0
     autostart: bool = false
-    /// None where the system has no such entry.
     entry: Option<buk.desktop.Autostart> = .None
 }
 
@@ -50,8 +63,9 @@ fn settings(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
                     buk.segments(k, mut v, "choice", buk.Segments { name: "Theme", current: s.theme }, [buk.Choice { text: "System" }, buk.Choice { text: "Light" }, buk.Choice { text: "Dark" }], { i => .Theme { i } })
                 }
                 if s.entry is .Some(_) {
-                    buk.setting(k, mut v, "autostart", buk.Setting { title: "Start with Windows", text: "It waits in the tray." }) { mut v =>
-                        buk.switch(k, mut v, "on", buk.Switch { name: "Start with Windows", checked: s.autostart }, { on => .Autostart { on } })
+                    let title = if std.os.target_os() == 2 { "Start with Windows" } else { "Start at login" }
+                    buk.setting(k, mut v, "autostart", buk.Setting { title: title.clone(), text: if std.os.target_os() == 1 { "It waits in the menu bar." } else { "It waits in the tray." } }) { mut v =>
+                        buk.switch(k, mut v, "on", buk.Switch { name: title, checked: s.autostart }, { on => .Autostart { on } })
                     }
                 }
             }
@@ -67,10 +81,10 @@ fn update(mut s: State, mut k: buk.Kit<Do>, do: Do) needs { buk.desktop.Sys } {
             s.theme = i
             if i == 0 { k.follow_system() } else { k.want_dark(i == 2) }
         }
-        // This one Windows keeps.
+        // This one the system keeps.
         .Autostart { on } => {
             if s.entry is .Some(entry) {
-                try { entry.set_enabled(on)? } catch { buk.desktop.Error { .. } => k.error("Windows did not take the change.") }
+                try { entry.set_enabled(on)? } catch { buk.desktop.Error { .. } => k.error("The system did not take the change.") }
                 s.autostart = entry.is_enabled() ?? false
             }
         }
@@ -78,7 +92,10 @@ fn update(mut s: State, mut k: buk.Kit<Do>, do: Do) needs { buk.desktop.Sys } {
 }
 
 /// The window asks before it closes, so that `turn` can hide it instead.
-fn stay(mut _s: State, mut k: buk.Kit<Do>, mut _w: ui.Window) { k.asks_close = true }
+fn stay(mut _s: State, mut k: buk.Kit<Do>, mut _w: ui.Window) needs { Icon, buk.desktop.Sys } {
+    k.asks_close = true
+    buk.desktop.window_icon(icon())
+}
 
 /// Brings the window up, out of the tray or from behind other windows.
 fn show(mut w: ui.Window) needs { ui.WindowHost, buk.desktop.Sys } {
@@ -88,8 +105,8 @@ fn show(mut w: ui.Window) needs { ui.WindowHost, buk.desktop.Sys } {
 
 fn command(id: str, text: str) -> buk.desktop.Entry { .Command { id: id.clone(), text: text.clone() } }
 
-/// With a tray: closing the window only hides it, and the app stays until "Quit".
-fn in_tray(hidden: bool) -> bool needs { std.sys.Host, std.sys.Threads, ui.WindowHost, buk.Host, buk.Frame, buk.desktop.Sys } fails { buk.desktop.Error, std.sys.IoError } {
+/// Closing the window only hides it, and the app stays until "Quit".
+fn in_tray(hidden: bool) -> bool needs { Icon, std.sys.Host, std.sys.Threads, ui.WindowHost, buk.Host, buk.Frame, buk.desktop.Sys } fails { buk.desktop.Error, std.sys.IoError } {
     let guard = match move buk.desktop.acquire_with_signal(ID)? {
         .Some(guard) => move guard
         // The running one comes to the front.
@@ -99,10 +116,11 @@ fn in_tray(hidden: bool) -> bool needs { std.sys.Host, std.sys.Threads, ui.Windo
     guard.listen()?
     let entry = buk.desktop.Autostart.new(ID, buk.desktop.current_exe()?, [HIDDEN])?
     let s = State { autostart: entry.refresh() ?? false, entry: .Some(entry) }
-    let tray = buk.desktop.Tray.open(.Resource { id: 1 }, buk.desktop.TrayModel { tooltip: NAME, menu: [command("open", "Open"), .Separator, command("quit", "Quit")] })?
+    let tray = buk.desktop.Tray.open(icon(), buk.desktop.TrayModel { tooltip: NAME, menu: [command("open", "Open"), .Separator, command("quit", "Quit")] })?
     defer tray.close()
     buk.run(buk.Look { title: NAME, hidden }, mut s, stay, { mut _s, mut k, mut w, mut c =>
-        if k.close_asked() { w.set_visible(false) }
+        // Some desktops of Linux have no tray: nobody would find the app in it.
+        if k.close_asked() { if tray.there() { w.set_visible(false) } else { c.quit() } }
         if guard.launched() { show(mut w) }
         while tray.next() is .Some(event) {
             if event == (.Chosen { id: "quit" }) { c.quit() } else { show(mut w) }
@@ -111,13 +129,10 @@ fn in_tray(hidden: bool) -> bool needs { std.sys.Host, std.sys.Threads, ui.Windo
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.sys.Threads.Live, ui.WindowHost, buk.Host, buk.Frame, buk.desktop.Sys } {
+    provide { Icon, std.sys.Host, std.sys.Threads.Live, ui.WindowHost, buk.Host, buk.Frame, buk.desktop.Sys } {
         let args = std.os.args()
         let ok = try {
-            if buk.desktop.supported() { in_tray(args.len() > 0 && args[0] == HIDDEN)? } else {
-                let s = State {}
-                buk.run(buk.Look { title: NAME }, mut s, { mut _s, mut _k, mut _w => () }, { mut _s, mut _k, mut _w, mut _c => () }, draw, { mut s, mut k, move do, mut _c => update(mut s, mut k, do) })?
-            }
+            in_tray(args.len() > 0 && args[0] == HIDDEN)?
         } catch {
             buk.desktop.Error { what, code } => {
                 std.sys.Stdio.eprintln("$what ($code)")
