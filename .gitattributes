@@ -1,5 +1,6 @@
 * text=auto eol=lf
 *.ttf binary
+kit/font_data.blood linguist-generated
 *.png binary
 *.ico binary
 *.ps1 text eol=crlf

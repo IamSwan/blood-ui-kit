@@ -1,0 +1,22 @@
+/// The fonts inside the program. They are here and not in `kit`: `blood test kit` runs all that reaches the kit only as long
+/// as `kit` has no test of its own.
+namespace gallery
+
+test "the fonts in the program are those of the folder" {
+    provide { std.sys.Host } {
+        let files = try { buk.font_files()? } catch { _ => [] }
+        assert files.len() == 12
+        for file in files {
+            let name = std.path.file_name(file) ?? ""
+            let real = try { std.sys.Fs.read("kit/fonts/$name")? } catch { _ => [] }
+            let inside = try { std.sys.Fs.read(file)? } catch { _ => [] }
+            // When it fails, run `tools/fonts.ps1`.
+            assert !real.is_empty() && inside == real
+        }
+    }
+}
+
+test "lines of Base64 give their bytes back" {
+    assert buk.bytes_of(["QUJD", "RA=="]) == [65, 66, 67, 68]
+    assert buk.bytes_of([]).is_empty()
+}

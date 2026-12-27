@@ -9,7 +9,7 @@ Package {
     ]
     ffi: .Some { value: Ffi {
         symbols: ["buk_*", "blood_win_*", "ui_win_hwnd_for_host", "SetWindowSubclass", "DefSubclassProc", "RemoveWindowSubclass", "GetDpiForWindow", "GetClientRect", "ScreenToClient", "GetWindowLongPtrW", "SetWindowLongPtrW", "SetWindowPos", "ShowWindow", "IsZoomed", "IsIconic", "IsWindowVisible", "PostMessageW", "SendMessageW", "GetWindowRect", "GetCursorPos", "SetCapture", "ReleaseCapture"]
-        common: Link { c_sources: ["native/assets.c", "native/looks.c"], c_flags: ["-std=c23"] }
+        common: Link { c_sources: ["native/looks.c"], c_flags: ["-std=c23"] }
         windows: Link { libs: ["user32", "comctl32"] }
         macos: Link { frameworks: ["CoreFoundation"] }
         linux: Link { libs: ["wayland-client"] }

@@ -1,0 +1,33 @@
+/// `embed <to.blood> <namespace> <NAME>=<file> ..` writes files as constants of Base64 lines. `buk.bytes_of` gives their bytes
+/// back.
+namespace embed
+
+const LINE: u64 = 116
+
+priv fn work(a: [str]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out = "/// Written by `tools/embed` from the files it names: do not change it here.\nnamespace ${a[1]}\n"
+    for one in a[2..] {
+        let std.text.Pair { before: name, after: file } = std.text.split_once(one, "=") catch { _ => continue }
+        let chars = std.bytes.of_str(std.enc.base64_str(std.sys.Fs.read(file)?[0..], .Standard))
+        let lines = (chars.len() + LINE - 1) / LINE
+        out.push("\n/// `${std.text.replace(file, "\\", "/")}`\nconst $name: [str; $lines] = [\n")
+        for i in 0..lines { out.push("    \"${std.text.from_utf8_lossy(chars[i * LINE..std.num.min((i + 1) * LINE, chars.len())])}\"\n") }
+        out.push("]\n")
+    }
+    std.sys.Fs.write(a[0], std.bytes.of_str(out))?
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let a = std.os.args()
+        if a.len() < 3 {
+            std.sys.Stdio.eprintln("embed <to.blood> <namespace> <NAME>=<file> ..")
+            return 2
+        }
+        try { work(a[0..])? } catch { _ => {
+            std.sys.Stdio.eprintln("could not read or write a file")
+            return 1
+        } }
+    }
+    0
+}

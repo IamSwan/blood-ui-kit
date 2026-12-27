@@ -8,11 +8,13 @@
 |---|---|
 | `kit/` | Package `buk`. `open.blood` and `run.blood`: opening a window and its loop. `frame.blood`: the frame, in Win32 calls. `kit.blood`: what the kit remembers between frames. `tokens.blood`, `fonts.blood`, `texts.blood`: values and words. `shell.blood`: bar, screens, docks. One file for each kind of widget. `studio.blood`: a window without a screen for tests. |
 | `kit/fonts/` | Hanken Grotesk with the tracking of each heading baked in, and the icons as four fonts, one for each weight of line. `tools/make_fonts.py` and `tools/make_icons.py` make them. |
-| `kit/native/assets.c` | Holds the fonts inside the program: Blood can't embed a file. |
+| `kit/font_data.blood` | The same fonts as Base64 constants, so that they are inside the program. `tools/fonts.ps1` writes it; a test fails when it is not in step with `kit/fonts/`. |
 | `kit/native/looks.c` | The theme and the reduced motion of macOS and of the desktop portal of Linux. |
 | `desktop/` | Package `buk.desktop`. For Windows it is Win32 calls written in Blood. For macOS and Linux it is C and Objective-C in `desktop/native/`, since AppKit takes blocks and classes, and D-Bus calls with many arguments. |
 | `gallery/` | Every widget and one screen of each kind, with the tests of the widgets. |
 | `template/` | The smallest app, to copy. |
+| `template/native/icon.c` | Three lines of C that put `app.ico` into the program for the tray of macOS and Linux. It stays C so that a new `app.ico` is taken up by the next build, with no step between. |
+| `tools/embed/` | Writes files as Blood constants; `buk.bytes_of` gives the bytes back. |
 | `installer/` | The setup window, around Inno Setup. `lumen/` is its sample app. |
 
 The kit stands on `ui`, the native UI package of Blood, unchanged: its `View`, layout, text and D3D12 drawing. It does not use
@@ -40,7 +42,7 @@ children, as text, or as an image. A widget only one app uses stays in that app 
   itself holds only plain values.
 - **Shortcuts.** The Ctrl key of Windows is `mods.cmd`; `mods.ctrl` is the Windows key. That is how `ui` names them.
 - **The first focus** of a screen: `k.start_here(v)` just before the control.
-- **Icons of the app.** Make a font with `tools/make_icons.py`, put it into the program, write it out with `buk.font_file` and give its
+- **Icons of the app.** Make a font with `tools/make_icons.py`, write it as Blood with `tools/embed`, get its bytes with `buk.bytes_of`, write them out with `buk.font_file` and give its
   path to `Look.fonts`. Its icon n is `buk.Icon.Own { face: buk.FACE_APP, code: 0xE000 + n }`.
 
 ## The `Kit`
