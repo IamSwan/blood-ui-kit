@@ -287,6 +287,8 @@ pub fn Kit.run<S, M: std.Clone + std.Storable>(
             if !alive { break }
         }
         if !alive { break }
+        // Only input moves the clock of the window; messages and the theme of Windows can't wait for that.
+        w.now_ns = std.num.max(w.now_ns, ui.WindowHost.now_ns())
         let sink = ui.dispatch_prepare(mut w)
         turn(mut s, mut k, mut sh, mut sink)
         ui.dispatch_commit(mut w, move sink)
