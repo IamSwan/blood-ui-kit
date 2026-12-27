@@ -1,0 +1,13 @@
+/// `buk.desktop`: what an app needs from the system besides its window: a tray icon with a menu, start with Windows and
+/// one instance per user session. Windows only for now; elsewhere every call says so.
+Package {
+    name: "buk.desktop"
+    version: "0.1.0"
+    deps: [
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] },
+    ]
+    ffi: .Some { value: Ffi {
+        symbols: ["blood_win_wake_ui", "buk_tray_proc", "GetLastError", "CloseHandle", "CreateMutexW", "CreateEventW", "SetEvent", "WaitForSingleObject", "WaitForMultipleObjects", "AllowSetForegroundWindow", "SetForegroundWindow", "GetWindow", "GetTopWindow", "GetWindowThreadProcessId", "GetCurrentProcessId", "IsWindowVisible", "IsIconic", "GetWindowLongW", "ShowWindowAsync", "RegGetValueW", "RegSetKeyValueW", "RegDeleteKeyValueW", "GetModuleFileNameW", "GetModuleHandleW", "Shell_NotifyIconW", "LoadImageW", "CreateIcon", "DestroyIcon", "GetSystemMetrics", "CreateWindowExW", "DestroyWindow", "SetWindowSubclass", "GetWindowSubclass", "DefSubclassProc", "RegisterWindowMessageW", "PostMessageW", "SendMessageW", "GetMessageW", "PeekMessageW", "DispatchMessageW", "SetTimer", "KillTimer", "CreatePopupMenu", "DestroyMenu", "AppendMenuW", "SetMenuItemInfoW", "LocalAlloc", "LocalFree", "lstrcpyW", "GetMenuStringW", "GetMenuState", "GetMenuItemCount", "GetMenuItemID", "GetSubMenu", "TrackPopupMenuEx", "EndMenu"]
+        windows: Link { libs: ["user32", "comctl32", "shell32", "advapi32", "kernel32"] }
+    } }
+}

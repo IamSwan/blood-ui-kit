@@ -1,0 +1,136 @@
+/// What the package calls of Windows.
+namespace buk.desktop
+
+/// Why the system said no.
+@derive(Show, Eq)
+pub struct Error {
+    /// What was tried.
+    what: str
+    /// The number Windows gave; 0 when the kit refused by itself.
+    code: u32 = 0
+}
+
+@repr(C)
+@derive(Copy)
+struct Message { hwnd: u64, msg: u32, gap: u32, wp: u64, lp: i64, time: u32, x: i32, y: i32, extra: u32 }
+
+/// An app provides this next to the hosts of the window.
+pub shareable extern service Sys {
+    @target(os: "windows") priv fn wake_ui() = "blood_win_wake_ui"
+    @target(os: "windows") priv fn last_error() -> u32 = "GetLastError"
+    @target(os: "windows") priv fn close(handle: u64) -> i32 = "CloseHandle"
+    @target(os: "windows") priv fn mutex(security: u64, own: i32, @ptr name: [u16]) -> u64 = "CreateMutexW"
+    @target(os: "windows") priv fn event(security: u64, manual: i32, set: i32, @ptr name: Option<[u16]>) -> u64 = "CreateEventW"
+    @target(os: "windows") priv fn set_event(handle: u64) -> i32 = "SetEvent"
+    @target(os: "windows") priv fn wait_one(handle: u64, ms: u32) -> u32 = "WaitForSingleObject"
+    @target(os: "windows") priv fn wait_any(count: u32, @ptr handles: [u64], all: i32, ms: u32) -> u32 = "WaitForMultipleObjects"
+
+    @target(os: "windows") priv fn allow_front(pid: u32) -> i32 = "AllowSetForegroundWindow"
+    @target(os: "windows") priv fn to_front(hwnd: u64) -> i32 = "SetForegroundWindow"
+    @target(os: "windows") priv fn top_window(parent: u64) -> u64 = "GetTopWindow"
+    @target(os: "windows") priv fn next_window(hwnd: u64, how: u32) -> u64 = "GetWindow"
+    @target(os: "windows") priv fn owner(hwnd: u64, mut pid: u32) -> u32 = "GetWindowThreadProcessId"
+    @target(os: "windows") priv fn process() -> u32 = "GetCurrentProcessId"
+    @target(os: "windows") priv fn visible(hwnd: u64) -> i32 = "IsWindowVisible"
+    @target(os: "windows") priv fn iconic(hwnd: u64) -> i32 = "IsIconic"
+    @target(os: "windows") priv fn get_long(hwnd: u64, i: i32) -> i32 = "GetWindowLongW"
+    @target(os: "windows") priv fn show_later(hwnd: u64, how: i32) -> i32 = "ShowWindowAsync"
+
+    @target(os: "windows") priv fn reg_get(root: u64, @ptr key: [u16], @ptr name: [u16], flags: u32, kind: u64, @ptr mut data: [u8], mut size: u32) -> u32 = "RegGetValueW"
+    @target(os: "windows") priv fn reg_set(root: u64, @ptr key: [u16], @ptr name: [u16], kind: u32, @ptr data: [u8], size: u32) -> u32 = "RegSetKeyValueW"
+    @target(os: "windows") priv fn reg_delete(root: u64, @ptr key: [u16], @ptr name: [u16]) -> u32 = "RegDeleteKeyValueW"
+    @target(os: "windows") priv fn module_file(module: u64, @ptr mut path: [u16], size: u32) -> u32 = "GetModuleFileNameW"
+    @target(os: "windows") priv fn module(name: u64) -> u64 = "GetModuleHandleW"
+
+    @target(os: "windows") priv fn notify_icon(what: u32, @ptr data: [u8]) -> i32 = "Shell_NotifyIconW"
+    @target(os: "windows") priv fn load_image(module: u64, id: u64, kind: u32, w: i32, h: i32, flags: u32) -> u64 = "LoadImageW"
+    @target(os: "windows") priv fn make_icon(module: u64, w: i32, h: i32, planes: u8, bits: u8, @ptr mask: [u8], @ptr pixels: [u8]) -> u64 = "CreateIcon"
+    @target(os: "windows") priv fn drop_icon(icon: u64) -> i32 = "DestroyIcon"
+    @target(os: "windows") priv fn metric(i: i32) -> i32 = "GetSystemMetrics"
+
+    @target(os: "windows") priv fn make_window(ex: u32, @ptr class: [u16], @ptr name: [u16], style: u32, x: i32, y: i32, w: i32, h: i32, parent: u64, menu: u64, module: u64, data: u64) -> u64 = "CreateWindowExW"
+    @target(os: "windows") priv fn drop_window(hwnd: u64) -> i32 = "DestroyWindow"
+    @target(os: "windows") priv fn subclass(hwnd: u64, proc: std.ffi.CFn<fn(u64, u32, u64, i64, u64, u64) -> i64>, id: u64, data: u64) -> i32 = "SetWindowSubclass"
+    @target(os: "windows") priv fn subclass_data(hwnd: u64, proc: std.ffi.CFn<fn(u64, u32, u64, i64, u64, u64) -> i64>, id: u64, mut data: u64) -> i32 = "GetWindowSubclass"
+    @target(os: "windows") @c_symbol("buk_tray_proc") priv fn proc() -> std.ffi.CFn<fn(u64, u32, u64, i64, u64, u64) -> i64>;
+    @target(os: "windows") priv fn next(hwnd: u64, msg: u32, wp: u64, lp: i64) -> i64 = "DefSubclassProc"
+    @target(os: "windows") priv fn named_message(@ptr name: [u16]) -> u32 = "RegisterWindowMessageW"
+    @target(os: "windows") priv fn post(hwnd: u64, msg: u32, wp: u64, lp: i64) -> i32 = "PostMessageW"
+    @target(os: "windows") priv fn send(hwnd: u64, msg: u32, wp: u64, lp: i64) -> i64 = "SendMessageW"
+    @target(os: "windows") priv fn get_message(mut m: buk.desktop.Message, hwnd: u64, low: u32, high: u32) -> i32 = "GetMessageW"
+    @target(os: "windows") priv fn peek_message(mut m: buk.desktop.Message, hwnd: u64, low: u32, high: u32, how: u32) -> i32 = "PeekMessageW"
+    @target(os: "windows") priv fn dispatch(m: buk.desktop.Message) -> i64 = "DispatchMessageW"
+    @target(os: "windows") priv fn set_timer(hwnd: u64, id: u64, ms: u32, call: u64) -> u64 = "SetTimer"
+    @target(os: "windows") priv fn drop_timer(hwnd: u64, id: u64) -> i32 = "KillTimer"
+
+    @target(os: "windows") priv fn make_menu() -> u64 = "CreatePopupMenu"
+    @target(os: "windows") priv fn drop_menu(menu: u64) -> i32 = "DestroyMenu"
+    @target(os: "windows") priv fn add_item(menu: u64, flags: u32, id: u64, @ptr text: [u16]) -> i32 = "AppendMenuW"
+    @target(os: "windows") priv fn change_item(menu: u64, at: u32, by_place: i32, @ptr info: [u8]) -> i32 = "SetMenuItemInfoW"
+    @target(os: "windows") priv fn alloc(flags: u32, size: u64) -> u64 = "LocalAlloc"
+    @target(os: "windows") priv fn free(at: u64) -> u64 = "LocalFree"
+    @target(os: "windows") priv fn copy_text(to: u64, @ptr from: [u16]) -> u64 = "lstrcpyW"
+    @target(os: "windows") priv fn item_text(menu: u64, at: u32, @ptr mut text: [u16], size: i32, flags: u32) -> i32 = "GetMenuStringW"
+    @target(os: "windows") priv fn item_state(menu: u64, at: u32, flags: u32) -> u32 = "GetMenuState"
+    @target(os: "windows") priv fn item_count(menu: u64) -> i32 = "GetMenuItemCount"
+    @target(os: "windows") priv fn item_id(menu: u64, at: i32) -> u32 = "GetMenuItemID"
+    @target(os: "windows") priv fn sub_menu(menu: u64, at: i32) -> u64 = "GetSubMenu"
+    @target(os: "windows") priv fn track(menu: u64, flags: u32, x: i32, y: i32, hwnd: u64, place: u64) -> i32 = "TrackPopupMenuEx"
+    @target(os: "windows") priv fn end_menu() -> i32 = "EndMenu"
+}
+
+/// Whether this system has what the package does.
+pub fn supported() -> bool { std.os.target_os() == 2 }
+
+fn refuse(what: str) fails { Error } {
+    if !supported() { fail Error { what: "${what}: not on this system" } }
+}
+
+/// `s` in UTF-16, at most `most` units and never half of a pair, and the closing zero.
+fn wide_cut(s: str, most: u64) -> Vec<u16> {
+    let out = Vec.new<u16>()
+    for u in std.text.chars(s) {
+        let need: u64 = if u >= 0x10000 { 2 } else { 1 }
+        if out.len() + need > most { break }
+        if u >= 0x10000 {
+            out.push((0xD800 + ((u - 0x10000) >> 10)).to_u16())
+            out.push((0xDC00 + ((u - 0x10000) & 0x3FF)).to_u16())
+        } else {
+            out.push(u.to_u16())
+        }
+    }
+    out.push(0)
+    out
+}
+
+fn wide(s: str) -> Vec<u16> { wide_cut(s, 0xFFFF_FFFF) }
+
+/// The text of UTF-16 units up to the first zero.
+fn narrow(units: [u16]) -> str {
+    let out = Vec.new<u8>()
+    let i: u64 = 0
+    while i < units.len && units[i] != 0 {
+        let u = units[i].to_u32()
+        if u >= 0xD800 && u < 0xDC00 && i + 1 < units.len {
+            u = 0x10000 + ((u - 0xD800) << 10) + (units[i + 1].to_u32() & 0x3FF)
+            i += 1
+        }
+        i += 1
+        if u < 0x80 {
+            out.push(u.to_u8())
+        } else if u < 0x800 {
+            out.push((0xC0 | (u >> 6)).to_u8())
+            out.push((0x80 | (u & 0x3F)).to_u8())
+        } else if u < 0x10000 {
+            out.push((0xE0 | (u >> 12)).to_u8())
+            out.push((0x80 | ((u >> 6) & 0x3F)).to_u8())
+            out.push((0x80 | (u & 0x3F)).to_u8())
+        } else {
+            out.push((0xF0 | (u >> 18)).to_u8())
+            out.push((0x80 | ((u >> 12) & 0x3F)).to_u8())
+            out.push((0x80 | ((u >> 6) & 0x3F)).to_u8())
+            out.push((0x80 | (u & 0x3F)).to_u8())
+        }
+    }
+    std.text.from_utf8_lossy(out[0..])
+}

@@ -1,0 +1,118 @@
+/// The menu on screen, kept equal to the model.
+namespace buk.desktop
+
+const MF_GRAYED: u32 = 1
+const MF_CHECKED: u32 = 8
+const MF_POPUP: u32 = 0x10
+const MF_BYPOSITION: u32 = 0x400
+const MF_SEPARATOR: u32 = 0x800
+
+/// Writes texts, check marks and greys into the items that are there, or builds the menu anew when the model needs other
+/// items. While the menu is up that waits: closing it comes here again.
+fn fit(mut s: State) needs { Sys } {
+    let kept = match s.shown {
+        .Some(shown) => same_items(shown[0..], s.model.menu[0..])
+        .None => false
+    }
+    if kept {
+        write_items(s.menu, s.model.menu[0..])
+        s.shown = .Some(s.model.menu.clone())
+        return
+    }
+    if s.open { return }
+    if s.menu != 0 { let _ = Sys.drop_menu(s.menu) }
+    s.menu = Sys.make_menu()
+    let ids = Vec.new<str>()
+    add_items(s.menu, s.model.menu[0..], mut ids)
+    s.ids = move ids
+    s.shown = .Some(s.model.menu.clone())
+}
+
+/// Whether the items built for `a` can show `b`: the same kinds and ids, nested the same way.
+fn same_items(a: [Entry], b: [Entry]) -> bool {
+    if a.len != b.len { return false }
+    for i in 0..a.len {
+        let same = match a[i] {
+            .Command { id, .. } => if b[i] is .Command { id: other, .. } { id == other } else { false }
+            .Check { id, .. } => if b[i] is .Check { id: other, .. } { id == other } else { false }
+            // Without entries it has no item of its own to open.
+            .Submenu { entries, .. } => if b[i] is .Submenu { entries: other, .. } { same_items(entries[0..], other[0..]) } else { false }
+            .Separator => b[i] is .Separator
+        }
+        if !same { return false }
+    }
+    true
+}
+
+/// `&` marks a shortcut letter and a tab starts the column of shortcuts; a text of the model has neither.
+fn label(text: str) -> str { std.text.replace(std.text.replace(text, "&", "&&"), "\t", " ") }
+
+fn add_items(menu: u64, entries: [Entry], mut ids: Vec<str>) needs { Sys } {
+    for i in 0..entries.len {
+        let _ = match entries[i] {
+            .Command { id, text, enabled } => {
+                ids.push(id.clone())
+                Sys.add_item(menu, if enabled { 0 } else { MF_GRAYED }, ids.len(), wide(label(text))[0..])
+            }
+            .Check { id, text, checked, enabled } => {
+                ids.push(id.clone())
+                Sys.add_item(menu, (if enabled { 0u32 } else { MF_GRAYED }) | (if checked { MF_CHECKED } else { 0u32 }), ids.len(), wide(label(text))[0..])
+            }
+            .Submenu { text, entries: inner } => {
+                let sub = Sys.make_menu()
+                add_items(sub, inner[0..], mut ids)
+                Sys.add_item(menu, MF_POPUP | (if inner.len() > 0 { 0u32 } else { MF_GRAYED }), sub, wide(label(text))[0..])
+            }
+            .Separator => Sys.add_item(menu, MF_SEPARATOR, 0, wide("")[0..])
+        }
+    }
+}
+
+fn write_items(menu: u64, entries: [Entry]) needs { Sys } {
+    for i in 0..entries.len {
+        match entries[i] {
+            .Command { text, enabled, .. } => write_item(menu, i, text, enabled, false)
+            .Check { text, checked, enabled, .. } => write_item(menu, i, text, enabled, checked)
+            .Submenu { text, entries: inner } => {
+                write_item(menu, i, text, inner.len() > 0, false)
+                write_items(Sys.sub_menu(menu, i.to_i32()), inner[0..])
+            }
+            .Separator => ()
+        }
+    }
+}
+
+/// A `MENUITEMINFOW` with the text and the state.
+priv fn write_item(menu: u64, at: u64, text: str, enabled: bool, checked: bool) needs { Sys } {
+    let units = wide(label(text))
+    let copy = Sys.alloc(0, units.len() * 2)
+    if copy == 0 { return }
+    let _ = Sys.copy_text(copy, units[0..])
+    let d = Vec.filled(80, 0u8)
+    put_u32(mut d[0..], 0, 80)
+    put_u32(mut d[0..], 4, 0x41)
+    put_u32(mut d[0..], 12, (if enabled { 0u32 } else { 3u32 }) | (if checked { 8u32 } else { 0u32 }))
+    put_u64(mut d[0..], 56, copy)
+    let _ = Sys.change_item(menu, at.to_u32(), 1, d[0..])
+    let _ = Sys.free(copy)
+}
+
+/// One line per item: kind, number, text, and `on` and `off` for check mark and grey. For tests.
+fn menu_lines(menu: u64, before: str, mut out: Vec<str>) needs { Sys } {
+    let n = Sys.item_count(menu)
+    for i in 0..n {
+        let text = Vec.filled(256, 0u16)
+        let _ = Sys.item_text(menu, i.to_u32(), mut text[0..], 256, MF_BYPOSITION)
+        let state = Sys.item_state(menu, i.to_u32(), MF_BYPOSITION)
+        let sub = Sys.sub_menu(menu, i)
+        let off = if (state & MF_GRAYED) != 0 { " off" } else { "" }
+        if sub != 0 {
+            out.push("${before}sub ${narrow(text[0..])}$off")
+            menu_lines(sub, "$before> ", mut out)
+        } else if (state & MF_SEPARATOR) != 0 {
+            out.push("$before-")
+        } else {
+            out.push("$before${Sys.item_id(menu, i)} ${narrow(text[0..])}${if (state & MF_CHECKED) != 0 { " on" } else { "" }}$off")
+        }
+    }
+}

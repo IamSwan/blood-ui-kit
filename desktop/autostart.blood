@@ -1,0 +1,123 @@
+/// Start with the session of the user: the `Run` key of `HKEY_CURRENT_USER`, without admin rights.
+namespace buk.desktop
+
+const HKCU: u64 = 0xFFFF_FFFF_8000_0001
+const RUN: str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run"
+/// Where Task Manager and Settings note that an entry of `RUN` is off.
+const APPROVED: str = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run"
+const NOT_FOUND: u32 = 2
+const RRF_RT_ANY: u32 = 0xFFFF
+const REG_SZ: u32 = 1
+const REG_BINARY: u32 = 3
+
+const QUOTE: u32 = 34
+const BACKSLASH: u32 = 92
+
+/// One entry: a name in the `Run` key and the command it runs.
+pub struct Autostart {
+    priv name: str
+    priv command: str
+}
+
+/// The entry `name` that runs `exe` (normally `current_exe()`) with `args`. Writes nothing.
+pub fn Autostart.new(name: str, exe: str, args: [str]) -> Autostart fails { Error } {
+    refuse("autostart")?
+    let zero = std.text.contains(name, "\0") || std.text.contains(exe, "\0")
+    for a in args { if std.text.contains(a, "\0") { zero = true } }
+    if name.len() == 0 || std.text.contains(exe, "\"") || zero {
+        fail Error { what: "autostart: an empty name, a quote in the path of the program, or a zero" }
+    }
+    Autostart { name: name.clone(), command: command_line(exe, args) }
+}
+
+/// Whether the entry is there and was not turned off in Task Manager.
+pub fn Autostart.is_enabled(a: Autostart) -> bool needs { Sys } fails { Error } {
+    if read(RUN, a.name)? is .None { return false }
+    match read(APPROVED, a.name)? {
+        .None => true
+        // An odd first byte means off. The last 8 bytes are the time it was turned off, all zero while it is on.
+        .Some(v) => {
+            let on = v.len() == 0 || (v[0] & 1) == 0
+            if v.len() >= 8 { for i in v.len() - 8..v.len() { if v[i] != 0 { on = false } } }
+            on
+        }
+    }
+}
+
+/// Writes or removes the entry. Both forget what Task Manager said about it.
+pub fn Autostart.set_enabled(a: Autostart, on: bool) needs { Sys } fails { Error } {
+    remove(APPROVED, a.name)?
+    if on { write(RUN, a.name, REG_SZ, bytes_of(wide(a.command)[0..])[0..])? } else { remove(RUN, a.name)? }
+}
+
+/// When it is on, writes the entry again with this path, so a portable program that was moved keeps starting. Gives
+/// whether it is on. An entry the user turned off in Task Manager stays off.
+pub fn Autostart.refresh(a: Autostart) -> bool needs { Sys } fails { Error } {
+    let on = a.is_enabled()?
+    if on { a.set_enabled(true)? }
+    on
+}
+
+/// Where the running program is.
+pub fn current_exe() -> str needs { Sys } fails { Error } {
+    refuse("the path of the program")?
+    let path = Vec.filled(32768, 0u16)
+    let n = Sys.module_file(0, mut path[0..], 32768)
+    if n == 0 { fail Error { what: "the path of the program", code: Sys.last_error() } }
+    narrow(path[0..])
+}
+
+/// The command line that Windows splits back into `exe` and `args`.
+fn command_line(exe: str, args: [str]) -> str {
+    // The name of the program is always quoted and takes no escapes.
+    let line = "\"$exe\""
+    for arg in args {
+        line = "$line "
+        let plain = arg.len() > 0 && !std.text.contains(arg, " ") && !std.text.contains(arg, "\t") && !std.text.contains(arg, "\"")
+        if plain {
+            line = "$line$arg"
+            continue
+        }
+        line = "$line\""
+        // Backslashes are literal, except before a quote, where each one is doubled.
+        let slashes = 0i64
+        for c in std.text.chars(arg) {
+            if c == QUOTE { for _ in 0..slashes + 1 { line = "$line\\" } }
+            slashes = if c == BACKSLASH { slashes + 1 } else { 0 }
+            line = "$line${std.text.from_scalar(c)}"
+        }
+        for _ in 0..slashes { line = "$line\\" }
+        line = "$line\""
+    }
+    line
+}
+
+fn bytes_of(units: [u16]) -> Vec<u8> {
+    let out = Vec.new<u8>()
+    for u in units {
+        out.push((u & 0xFF).to_u8())
+        out.push((u >> 8).to_u8())
+    }
+    out
+}
+
+fn read(key: str, name: str) -> Option<Vec<u8>> needs { Sys } fails { Error } {
+    let data = Vec.filled(65536, 0u8)
+    let size = 65536u32
+    let code = Sys.reg_get(HKCU, wide(key)[0..], wide(name)[0..], RRF_RT_ANY, 0, mut data[0..], mut size)
+    if code == NOT_FOUND { return .None }
+    if code != 0 { fail Error { what: "autostart: read the registry", code } }
+    data.truncate(size.to_u64())
+    .Some(data)
+}
+
+fn write(key: str, name: str, kind: u32, data: [u8]) needs { Sys } fails { Error } {
+    let code = Sys.reg_set(HKCU, wide(key)[0..], wide(name)[0..], kind, data, data.len.to_u32())
+    if code != 0 { fail Error { what: "autostart: write the registry", code } }
+}
+
+/// Removes the value `name` of `key`; one that is not there is fine.
+fn remove(key: str, name: str) needs { Sys } fails { Error } {
+    let code = Sys.reg_delete(HKCU, wide(key)[0..], wide(name)[0..])
+    if code != 0 && code != NOT_FOUND { fail Error { what: "autostart: clear the registry", code } }
+}

@@ -1,0 +1,213 @@
+/// Tests of the desktop package. They write only entries of their own in the registry, and take them away again.
+namespace buk.desktop
+
+fn command(id: str, text: str, enabled: bool) -> Entry { .Command { id: id.clone(), text: text.clone(), enabled } }
+fn mark(id: str, checked: bool) -> Entry { .Check { id: id.clone(), text: id.clone(), checked } }
+
+fn lines(s: State) -> str needs { Sys } {
+    let out = Vec.new<str>()
+    menu_lines(s.menu, "", mut out)
+    std.text.join(out, "; ")
+}
+
+fn show(mut s: State, move menu: Vec<Entry>) -> str needs { Sys } {
+    s.model = TrayModel { menu: move menu }
+    fit(mut s)
+    lines(s)
+}
+
+test "the menu follows the model" {
+    provide { Sys } {
+        let s = State {}
+        assert show(mut s, [command("status", "Rock & Roll\tnow", false), .Separator, .Submenu { text: "Looks", entries: [mark("a", true), mark("b", false)] }, .Submenu { text: "Empty", entries: Vec.new() }]) == "1 Rock && Roll now off; -; sub Looks; > 2 a on; > 3 b; sub Empty off"
+        assert show(mut s, [command("quit", "Quit", true)]) == "1 Quit"
+        assert show(mut s, Vec.new()) == ""
+        let _ = Sys.drop_menu(s.menu)
+    }
+}
+
+test "a change of texts and marks keeps the items" {
+    provide { Sys } {
+        let s = State {}
+        let _ = show(mut s, [command("status", "12:00", false), .Submenu { text: "12:00", entries: [mark("a", false)] }, command("quit", "Quit", true)])
+        let was = s.menu
+        // While the menu is up too.
+        s.open = true
+        assert show(mut s, [command("status", "12:01", true), .Submenu { text: "12:01", entries: [mark("a", true)] }, command("quit", "Quit", true)]) == "1 12:01; sub 12:01; > 2 a on; 3 Quit"
+        assert s.menu == was
+        // Other items wait until it is closed.
+        assert show(mut s, [command("other", "Other", true)]) == "1 12:01; sub 12:01; > 2 a on; 3 Quit"
+        s.open = false
+        fit(mut s)
+        assert lines(s) == "1 Other"
+        let _ = Sys.drop_menu(s.menu)
+    }
+}
+
+test "other kinds, ids or nesting take other items" {
+    let model: Vec<Entry> = [command("a", "A", true), .Submenu { text: "s", entries: [mark("b", false)] }]
+    assert same_items(model[0..], model[0..])
+    let others: Vec<Vec<Entry>> = [
+        [command("a", "A", true)],
+        [command("z", "A", true), .Submenu { text: "s", entries: [mark("b", false)] }],
+        [mark("a", false), .Submenu { text: "s", entries: [mark("b", false)] }],
+        [command("a", "A", true), .Submenu { text: "s", entries: [mark("c", false)] }],
+        [command("a", "A", true), .Submenu { text: "s", entries: Vec.new() }],
+    ]
+    for i in 0..others.len() { assert !same_items(model[0..], others[i][0..]) }
+}
+
+test "a text is cut to what the shell keeps, and no pair is split" {
+    assert wide_cut("abcdef", 3).len() == 4
+    assert wide_cut("x".repeat(200), 127).len() == 128
+    assert wide_cut("${"x".repeat(126)}\u{1f3a4}", 127).len() == 127
+    assert narrow(wide("é 漢 \u{1f3a4}")[0..]) == "é 漢 \u{1f3a4}"
+    let d = icon_data(7, NIF_TIP, 9, "ab", "cd", "ef")
+    assert d.len() == 976
+    assert d[40] == 97
+    assert d[304] == 101
+    assert d[820] == 99
+}
+
+fn run_value(name: str) -> str needs { Sys } fails { Error } {
+    match read(RUN, name)? {
+        .None => "-"
+        .Some(v) => {
+            let units = Vec.new<u16>()
+            for i in 0..v.len() / 2 { units.push(v[i * 2].to_u16() | (v[i * 2 + 1].to_u16() << 8)) }
+            narrow(units[0..])
+        }
+    }
+}
+
+test "on and off again" {
+    provide { Sys } {
+        let name = "buk-desktop-test-round-trip-${Sys.process()}"
+        let a = Autostart.new(name, "C:\\buk test\\app.exe", ["--tray"])?
+        defer { let _ = Sys.reg_delete(HKCU, wide(RUN)[0..], wide(name)[0..]) }
+        assert !a.is_enabled()?
+        a.set_enabled(true)?
+        assert a.is_enabled()?
+        assert run_value(name)? == "\"C:\\buk test\\app.exe\" --tray"
+        a.set_enabled(false)?
+        assert !a.is_enabled()?
+        assert run_value(name)? == "-"
+        a.set_enabled(false)?
+    }
+}
+
+test "a moved program is written again, and off stays off" {
+    provide { Sys } {
+        let name = "buk-desktop-test-refresh-${Sys.process()}"
+        let old = Autostart.new(name, "C:\\old-place\\app.exe", [])?
+        let new = Autostart.new(name, "C:\\new-place\\app.exe", [])?
+        defer {
+            let _ = Sys.reg_delete(HKCU, wide(RUN)[0..], wide(name)[0..])
+            let _ = Sys.reg_delete(HKCU, wide(APPROVED)[0..], wide(name)[0..])
+        }
+        assert !old.refresh()?
+        assert run_value(name)? == "-"
+        old.set_enabled(true)?
+        assert new.refresh()?
+        assert std.text.contains(run_value(name)?, "new-place")
+
+        // What Task Manager writes: 3, then the time of the change.
+        write(APPROVED, name, REG_BINARY, [3, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8])?
+        assert !old.is_enabled()?
+        assert !old.refresh()?
+        assert std.text.contains(run_value(name)?, "new-place")
+        old.set_enabled(true)?
+        assert old.is_enabled()?
+        // Off without a time.
+        write(APPROVED, name, REG_BINARY, [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])?
+        assert !old.is_enabled()?
+        old.set_enabled(false)?
+    }
+}
+
+test "the command line keeps its arguments apart" {
+    assert command_line("C:\\a b\\app.exe", ["--tray", "", "two words", "say \"hi\"", "C:\\dir\\", "C:\\my dir\\", "a\\\"b"]) == "\"C:\\a b\\app.exe\" --tray \"\" \"two words\" \"say \\\"hi\\\"\" C:\\dir\\ \"C:\\my dir\\\\\" \"a\\\\\\\"b\""
+}
+
+fn refused(id: str) -> bool needs { Sys } {
+    try {
+        match move acquire(id)? {
+            .First { guard } => guard.close()
+            .AlreadyRunning => ()
+        }
+        false
+    } catch { Error { .. } => true }
+}
+
+/// Whether `id` is free, and gives it back at once.
+fn free(id: str, signal: bool) -> bool needs { Sys } fails { Error } {
+    match move (if signal { acquire_with_signal(id)? } else { acquire(id)? }) {
+        .First { guard } => {
+            guard.close()
+            true
+        }
+        .AlreadyRunning => false
+    }
+}
+
+test "the lock is taken until the guard is closed, and a launch is heard once" {
+    provide { Sys, std.sys.Threads.Live } {
+        let id = "buk-desktop-test-lock-${Sys.process()}"
+        match move acquire_with_signal(id)? {
+            .First { guard } => {
+                let quiet = guard.launched()
+                let second = free(id, true) ?? true
+                let heard = guard.launched()
+                let again = guard.launched()
+                // Now with the thread that wakes the window.
+                let ears = try { guard.listen()?; true } catch { Error { .. } => false }
+                let third = free(id, true) ?? true
+                let late = false
+                for _ in 0..200 {
+                    if guard.launched() { late = true; break }
+                    let _ = Sys.wait_one(Sys.event(0, 0, 0, .None), 10)
+                }
+                let plain = free(id, false) ?? true
+                guard.close()
+                assert !quiet && !second && heard && !again && ears && !third && late && !plain
+            }
+            .AlreadyRunning => { assert false }
+        }
+        assert free(id, false)?
+        assert refused("") && refused("a\\b") && refused("a\0b") && refused("a.launched")
+    }
+}
+
+/// Puts an icon in the notification area for a moment. Clicks are sent as the shell sends them, so nothing opens.
+test "a real tray takes changes and reports clicks in their order" {
+    provide { Sys, std.sys.Threads.Live } {
+        let red = Vec.filled(16 * 16 * 4, 255u8)
+        let t = Tray.open(.Rgba { data: move red, width: 16, height: 16 }, TrayModel { tooltip: "buk.desktop test", menu: [mark("record", false)] })?
+        let hwnd = t.state.with_mutex { mut s => s.hwnd }
+        let first = t.next()
+        let _ = Sys.send(hwnd, WM_ICON, 0, NIN_SELECT.to_i64())
+        let _ = Sys.send(hwnd, WM_ICON, 0, NIN_SELECT.to_i64())
+        t.set(TrayModel { tooltip: "changed", menu: [mark("record", true), command("stop", "Stop", true)] })
+        let items = t.state.with_mutex { mut s => lines(s) }
+        let got = Vec.new<str>()
+        for _ in 0..300 {
+            while t.next() is .Some(e) { got.push("${e}") }
+            if got.len() == 2 { break }
+            let _ = Sys.wait_one(Sys.event(0, 0, 0, .None), 10)
+        }
+        // The taskbar is new: the icon is added again.
+        let _ = Sys.send(hwnd, Sys.named_message(TASKBAR_CREATED[0..]), 0, 0)
+        t.close()
+        assert first is .None
+        assert items == "1 record on; 2 Stop"
+        assert got.len() == 2
+        assert free("buk-desktop-test-after-tray", false)?
+    }
+}
+
+test "no window, nothing to raise" {
+    provide { Sys } {
+        focus_process_window(0)
+        assert current_exe()?.len() > 0
+    }
+}

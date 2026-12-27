@@ -1,0 +1,379 @@
+/// An icon in the notification area, with a menu.
+///
+/// The app describes the menu as data (`TrayModel`) and replaces it whenever something changed. The tray has a thread of
+/// its own: the window goes on drawing while the menu is up, and a shell that hangs does not hold up the app. What the
+/// user did waits in `Tray.next`; the loop of the window is woken for it, so `turn` is the place to ask. After a restart
+/// of Explorer the icon comes back by itself.
+///
+/// While the menu is up, a model with other items takes effect when it closes; texts and check marks change at once.
+namespace buk.desktop
+
+/// Everything the tray shows besides its icon.
+pub struct TrayModel {
+    /// Shown when the pointer rests on the icon; cut to what Windows keeps (127 units of UTF-16).
+    tooltip: str = ""
+    /// The menu, from the top.
+    menu: Vec<Entry> = Vec.new<Entry>()
+}
+
+/// One line of the menu. Texts show as written (an `&` is an `&`).
+@derive(Eq, Show)
+pub enum Entry {
+    /// An item to choose. `id` comes back in `TrayEvent.Chosen`; one that is not enabled is grey.
+    Command { id: str, text: str, enabled: bool = true }
+    /// An item with a check mark, which shows `checked` and nothing else: choosing it only reports the id.
+    Check { id: str, text: str, checked: bool, enabled: bool = true }
+    /// A menu in the menu; grey while it has no entries.
+    Submenu { text: str, entries: Vec<Entry> }
+    /// A line between groups.
+    Separator
+}
+
+/// The picture of the icon.
+pub enum IconImage {
+    /// An icon of the running program, by its number. The icon a `package.blood` names is number 1.
+    Resource { id: u16 }
+    /// Pixels, row by row from the top, 4 bytes each.
+    Rgba { data: Vec<u8>, width: u32, height: u32 }
+}
+
+/// What the user did.
+@derive(Eq, Show)
+pub enum TrayEvent {
+    /// A click on the icon, or Enter on it.
+    Click
+    /// The entry with this id was chosen.
+    Chosen { id: str }
+    /// The notification with this id was clicked.
+    NoticeClicked { id: str }
+}
+
+struct Notice { id: str, title: str, text: str }
+
+struct State {
+    model: TrayModel = TrayModel {}
+    /// The window of the tray; 0 before and after its life.
+    hwnd: u64 = 0
+    menu: u64 = 0
+    /// What the items show.
+    shown: Option<Vec<Entry>> = .None
+    /// The ids of the items, by their number from 1.
+    ids: Vec<str> = Vec.new<str>()
+    /// Whether the menu is up.
+    open: bool = false
+    image: Option<IconImage> = .None
+    notice: Option<Notice> = .None
+    quit: bool = false
+    events: Vec<TrayEvent> = Vec.new<TrayEvent>()
+}
+
+/// The icon, shown until this is closed.
+pub linear struct Tray {
+    priv state: std.sync.Shared<std.sync.Mutex<State>>
+    priv thread: std.sys.Thread<()>
+}
+
+const WM_ICON: u32 = 0x8001
+const WM_QUIT_ASKED: u32 = 0x8003
+const WM_CONTEXTMENU: u64 = 0x7B
+const NIN_SELECT: u64 = 0x400
+const NIN_KEYSELECT: u64 = 0x401
+const NIN_BALLOONHIDE: u64 = 0x403
+const NIN_BALLOONTIMEOUT: u64 = 0x404
+const NIN_BALLOONUSERCLICK: u64 = 0x405
+
+const NIM_ADD: u32 = 0
+const NIM_MODIFY: u32 = 1
+const NIM_DELETE: u32 = 2
+const NIM_SETVERSION: u32 = 4
+const NIF_MESSAGE: u32 = 1
+const NIF_ICON: u32 = 2
+const NIF_TIP: u32 = 4
+const NIF_INFO: u32 = 0x10
+const NIF_SHOWTIP: u32 = 0x80
+
+/// What the window of the tray heard and its thread has not seen yet, in one number.
+const CLICKS: u64 = 0xFF
+const NOTE_CLICKED: u64 = 0x100
+const NOTE_GONE: u64 = 0x200
+const TASKBAR: u64 = 0x400
+const MENU: u64 = 0x800
+
+/// The timer that tries again what the shell did not take.
+const RETRY: u64 = 1
+const RETRY_MS: u32 = 2000
+
+const TASKBAR_CREATED: [u16; 15] = [84, 97, 115, 107, 98, 97, 114, 67, 114, 101, 97, 116, 101, 100, 0]
+
+/// Notes what the shell says. The shell sends from its own process, and the menu runs a loop of its own, so nothing is
+/// done here but writing it down and waking the thread.
+@target(os: "windows")
+@c_fn("buk_tray_proc")
+fn tray_proc(hwnd: u64, msg: u32, wp: u64, lp: i64, _id: u64, data: u64) -> i64 needs { Sys } {
+    let heard = data
+    if msg == WM_ICON {
+        let what = (lp & 0xFFFF).to_u64()
+        if (what == NIN_SELECT || what == NIN_KEYSELECT) && (data & CLICKS) < CLICKS { heard = data + 1 }
+        if what == NIN_BALLOONUSERCLICK { heard = data | NOTE_CLICKED }
+        if what == NIN_BALLOONTIMEOUT || what == NIN_BALLOONHIDE { heard = data | NOTE_GONE }
+        if what == WM_CONTEXTMENU { heard = (data & 0xFFFF) | MENU | ((wp & 0xFFFF_FFFF) << 16) }
+    } else if msg == WM_QUIT_ASKED {
+        let _ = Sys.end_menu()
+    } else if msg >= 0xC000 && msg == Sys.named_message(TASKBAR_CREATED[0..]) {
+        heard = data | TASKBAR
+    }
+    if heard != data {
+        let _ = Sys.subclass(hwnd, Sys.proc(), 1, heard)
+        let _ = Sys.post(hwnd, 0, 0, 0)
+    }
+    if msg == WM_ICON || msg == WM_QUIT_ASKED { 0 } else { Sys.next(hwnd, msg, wp, lp) }
+}
+
+/// Shows the icon. Without a taskbar yet (at login) this succeeds, and the icon appears when there is one.
+pub fn Tray.open(move icon: IconImage, move model: TrayModel) -> Tray needs { Sys, std.sys.Threads } fails { Error } {
+    refuse("a tray icon")?
+    let state = std.sync.Shared.new_mutex<State>(State { model: move model, image: .Some(move icon) })
+    state.with_mutex { mut s => fit(mut s) }
+    let ready = Sys.event(0, 1, 0, .None)
+    let arg = Start { state: state.share(), ready }
+    let thread = match std.sys.Thread.spawn(move arg, std.sys.Thread.Options { name: .Some("buk-tray") }, { move a => tray_run(move a) }) {
+        .Ok(t) => move t
+        .Err(e) => {
+            let std.sys.Thread.SpawnError { arg, .. } = move e
+            let Start { state: other, .. } = move arg
+            std.sync.Shared.release_mutex(move other)
+            std.sync.Shared.release_mutex(move state)
+            let _ = Sys.close(ready)
+            fail Error { what: "a tray icon: its thread" }
+        }
+    }
+    let _ = Sys.wait_one(ready, 0xFFFF_FFFF)
+    let _ = Sys.close(ready)
+    let t = Tray { state: move state, thread: move thread }
+    let hwnd = t.state.with_mutex { mut s => s.hwnd }
+    if hwnd == 0 {
+        t.close()
+        fail Error { what: "a tray icon: its window" }
+    }
+    move t
+}
+
+/// Replaces the model. One equal to the current one does nothing.
+pub fn Tray.set(t: Tray, move model: TrayModel) needs { Sys } {
+    let changed = t.state.with_mutex { mut s =>
+        if s.model.tooltip == model.tooltip && s.model.menu == model.menu { false } else {
+            s.model = model.clone()
+            fit(mut s)
+            true
+        }
+    }
+    if changed { t.wake() }
+}
+
+/// Replaces the picture. One that Windows can not load changes nothing.
+pub fn Tray.set_icon(t: Tray, move icon: IconImage) needs { Sys } {
+    t.state.with_mutex { mut s => s.image = .Some(icon.clone()) }
+    t.wake()
+}
+
+/// Shows a notification; a click on it is `TrayEvent.NoticeClicked` with `id`. A newer one replaces it. Windows keeps 63
+/// units of UTF-16 of the title and 255 of the text.
+pub fn Tray.notify(t: Tray, id: str, title: str, text: str) needs { Sys } {
+    t.state.with_mutex { mut s => s.notice = .Some(Notice { id: id.clone(), title: title.clone(), text: text.clone() }) }
+    t.wake()
+}
+
+/// The oldest thing the user did and the app has not asked for yet.
+pub fn Tray.next(t: Tray) -> Option<TrayEvent> {
+    t.state.with_mutex { mut s => if s.events.len() == 0 { .None } else { .Some(s.events.remove(0) ?? TrayEvent.Click) } }
+}
+
+/// Takes the icon away, with its menu if that is up.
+pub fn Tray.close(move t: Tray) needs { Sys } {
+    let Tray { state, thread } = move t
+    let hwnd = state.with_mutex { mut s => {
+        s.quit = true
+        s.hwnd
+    } }
+    if hwnd != 0 { let _ = Sys.post(hwnd, WM_QUIT_ASKED, 0, 0) }
+    std.sys.Thread.join(move thread)
+    let menu = state.with_mutex { mut s => s.menu }
+    if menu != 0 { let _ = Sys.drop_menu(menu) }
+    std.sync.Shared.release_mutex(move state)
+}
+
+priv fn Tray.wake(t: Tray) needs { Sys } {
+    let hwnd = t.state.with_mutex { mut s => s.hwnd }
+    if hwnd != 0 { let _ = Sys.post(hwnd, 0, 0, 0) }
+}
+
+priv linear struct Start { state: std.sync.Shared<std.sync.Mutex<State>>, ready: u64 }
+
+/// The thread of the tray, from its window to the end.
+priv fn tray_run(move a: Start) needs { Sys } {
+    let Start { state, ready } = move a
+    // Never shown, and no window of the app to the taskbar: a tool window that takes no activation.
+    let hwnd = Sys.make_window(0x0800_0080, wide("STATIC")[0..], wide("buk tray")[0..], 0x8000_0000, 0, 0, 0, 0, 0, 0, 0, 0)
+    if hwnd != 0 { let _ = Sys.subclass(hwnd, Sys.proc(), 1, 0) }
+    state.with_mutex { mut s => s.hwnd = hwnd }
+    let _ = Sys.set_event(ready)
+    if hwnd == 0 {
+        std.sync.Shared.release_mutex(move state)
+        return
+    }
+    let icon: u64 = 0
+    let tip = ""
+    // Whether the shell has the icon.
+    let there = false
+    // The notification on show.
+    let note: Option<str> = .None
+    let m = Message { hwnd: 0, msg: 0, gap: 0, wp: 0, lp: 0, time: 0, x: 0, y: 0, extra: 0 }
+    while true {
+        let (quit, image, tooltip) = state.with_mutex { mut s => (s.quit, s.image.take(), s.model.tooltip.clone()) }
+        if quit { break }
+        let heard: u64 = 0
+        let _ = Sys.subclass_data(hwnd, Sys.proc(), 1, mut heard)
+        if heard != 0 { let _ = Sys.subclass(hwnd, Sys.proc(), 1, 0) }
+        if (heard & TASKBAR) != 0 { there = false }
+
+        let changed = tooltip != tip
+        tip = tooltip
+        if image is .Some(picture) {
+            let new = load_icon(picture)
+            // One that Windows can not load never will.
+            if new != 0 {
+                let old = icon
+                icon = new
+                if there { there = Sys.notify_icon(NIM_MODIFY, icon_data(hwnd, NIF_ICON | NIF_TIP | NIF_SHOWTIP, icon, tip, "", "")[0..]) != 0 }
+                if old != 0 { let _ = Sys.drop_icon(old) }
+                changed = false
+            }
+        }
+        if there && changed { there = Sys.notify_icon(NIM_MODIFY, icon_data(hwnd, NIF_TIP | NIF_SHOWTIP, icon, tip, "", "")[0..]) != 0 }
+        if !there {
+            // The shell may still hold what it no longer lets us change.
+            let _ = Sys.notify_icon(NIM_DELETE, icon_data(hwnd, 0, 0, "", "", "")[0..])
+            let data = icon_data(hwnd, NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP, icon, tip, "", "")
+            there = Sys.notify_icon(NIM_ADD, data[0..]) != 0
+            if there {
+                let _ = Sys.notify_icon(NIM_SETVERSION, data[0..])
+                let _ = Sys.drop_timer(hwnd, RETRY)
+            } else {
+                let _ = Sys.set_timer(hwnd, RETRY, RETRY_MS, 0)
+            }
+        }
+
+        let told = false
+        for _ in 0..(heard & CLICKS) {
+            state.with_mutex { mut s => s.events.push(.Click) }
+            told = true
+        }
+        if (heard & NOTE_CLICKED) != 0 {
+            if note.take() is .Some(id) {
+                state.with_mutex { mut s => s.events.push(.NoticeClicked { id: id.clone() }) }
+                told = true
+            }
+        }
+        if there {
+            let next = state.with_mutex { mut s => s.notice.take() }
+            if next is .Some(n) {
+                // The one on show goes first, or the new one would wait behind it.
+                if note is .Some(_) { let _ = Sys.notify_icon(NIM_MODIFY, icon_data(hwnd, NIF_INFO, icon, tip, "", "")[0..]) }
+                let _ = Sys.notify_icon(NIM_MODIFY, icon_data(hwnd, NIF_INFO, icon, tip, n.title, n.text)[0..])
+                note = .Some(n.id.clone())
+            }
+        }
+        if (heard & MENU) != 0 { if popup(state, hwnd, short(heard >> 16), short(heard >> 32)) { told = true } }
+        if told { Sys.wake_ui() }
+
+        // What came while the menu was up is still written down.
+        let more: u64 = 0
+        let _ = Sys.subclass_data(hwnd, Sys.proc(), 1, mut more)
+        if more != 0 { continue }
+        if Sys.get_message(mut m, 0, 0, 0) <= 0 { break }
+        let _ = Sys.dispatch(m)
+    }
+    let _ = Sys.notify_icon(NIM_DELETE, icon_data(hwnd, 0, 0, "", "", "")[0..])
+    if icon != 0 { let _ = Sys.drop_icon(icon) }
+    state.with_mutex { mut s => s.hwnd = 0 }
+    let _ = Sys.drop_window(hwnd)
+    std.sync.Shared.release_mutex(move state)
+}
+
+/// A coordinate of the screen: 16 bits with a sign.
+priv fn short(x: u64) -> i32 { ((x & 0xFFFF) ^ 0x8000).to_i32() - 0x8000 }
+
+/// Shows the menu at the point and waits until it is gone. Whether something was chosen.
+priv fn popup(state: std.sync.Shared<std.sync.Mutex<State>>, hwnd: u64, x: i32, y: i32) -> bool needs { Sys } {
+    let (menu, ids) = state.with_mutex { mut s => {
+        s.open = s.menu != 0 && s.ids.len() > 0
+        (if s.open { s.menu } else { 0 }, s.ids.clone())
+    } }
+    if menu == 0 { return false }
+    // Without the foreground, a click elsewhere would not close the menu.
+    let _ = Sys.to_front(hwnd)
+    // It gives the number of the item, opens upwards, takes either button, and on the side the user set.
+    let side: u32 = if Sys.metric(40) != 0 { 8 } else { 0 }
+    let n = Sys.track(menu, 0x100 | 0x20 | 2 | side, x, y, hwnd, 0)
+    let _ = Sys.post(hwnd, 0, 0, 0)
+    state.with_mutex { mut s => {
+        s.open = false
+        fit(mut s)
+        if n > 0 && n.to_u64() <= ids.len() { s.events.push(.Chosen { id: ids[n.to_u64() - 1].clone() }) }
+    } }
+    n > 0
+}
+
+priv fn load_icon(image: IconImage) -> u64 needs { Sys } {
+    match image {
+        // The size of small icons, from the frames the program has.
+        .Resource { id } => Sys.load_image(Sys.module(0), id.to_u64(), 1, Sys.metric(49), Sys.metric(50), 0)
+        .Rgba { data, width, height } => {
+            let n = width.to_u64() * height.to_u64()
+            if n == 0 || data.len() != n * 4 { return 0 }
+            let pixels = Vec.with_capacity<u8>(n * 4)
+            for i in 0..n {
+                pixels.push(data[i * 4 + 2])
+                pixels.push(data[i * 4 + 1])
+                pixels.push(data[i * 4])
+                pixels.push(data[i * 4 + 3])
+            }
+            // The mask counts only without alpha; its rows are of whole words.
+            let mask = Vec.filled(((width.to_u64() + 15) / 16) * 2 * height.to_u64(), 0u8)
+            Sys.make_icon(0, width.to_i32(), height.to_i32(), 1, 32, mask[0..], pixels[0..])
+        }
+    }
+}
+
+fn put_u32(mut to: [u8], at: u64, x: u32) { for i in 0..4 { to[at + i] = ((x >> (8 * i.to_u32())) & 0xFF).to_u8() } }
+
+fn put_u64(mut to: [u8], at: u64, x: u64) {
+    put_u32(mut to, at, (x & 0xFFFF_FFFF).to_u32())
+    put_u32(mut to, at + 4, (x >> 32).to_u32())
+}
+
+priv fn put_text(mut to: [u8], at: u64, text: str, most: u64) {
+    let units = wide_cut(text, most)
+    for i in 0..units.len() {
+        to[at + 2 * i] = (units[i] & 0xFF).to_u8()
+        to[at + 2 * i + 1] = (units[i] >> 8).to_u8()
+    }
+}
+
+/// A `NOTIFYICONDATAW` of version 4.
+fn icon_data(hwnd: u64, flags: u32, icon: u64, tip: str, title: str, text: str) -> Vec<u8> {
+    let d = Vec.filled(976, 0u8)
+    put_u32(mut d[0..], 0, 976)
+    put_u64(mut d[0..], 8, hwnd)
+    put_u32(mut d[0..], 16, 1)
+    put_u32(mut d[0..], 20, flags)
+    put_u32(mut d[0..], 24, WM_ICON)
+    put_u64(mut d[0..], 32, icon)
+    put_text(mut d[0..], 40, tip, 127)
+    put_text(mut d[0..], 304, text, 255)
+    put_u32(mut d[0..], 816, 4)
+    put_text(mut d[0..], 820, title, 63)
+    // A plain message, not a warning.
+    put_u32(mut d[0..], 948, 1)
+    d
+}

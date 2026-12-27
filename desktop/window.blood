@@ -1,0 +1,41 @@
+/// Who may take the foreground.
+namespace buk.desktop
+
+const GWL_EXSTYLE: i32 = -20
+const WS_EX_TOOLWINDOW: i32 = 0x80
+const SW_RESTORE: i32 = 9
+const GW_HWNDNEXT: u32 = 2
+
+/// Best effort: raises the first visible top-level window of process `pid` that is no tool window; does nothing when it
+/// has none. The request is posted, so a window that hangs can not block the caller. Windows may refuse the change of
+/// focus; the button in the taskbar then flashes.
+pub fn focus_process_window(pid: u32) needs { Sys } {
+    if !supported() { return }
+    let found = app_window(pid)
+    if found == 0 { return }
+    if Sys.iconic(found) != 0 { let _ = Sys.show_later(found, SW_RESTORE) }
+    let _ = Sys.to_front(found)
+}
+
+/// Raises the window of this app, as after a click on its tray icon.
+pub fn focus_own_window() needs { Sys } {
+    if supported() { focus_process_window(Sys.process()) }
+}
+
+/// "Visible" alone is not enough: a console and helper windows count as visible and show nothing. They are tool windows.
+fn app_window(pid: u32) -> u64 needs { Sys } {
+    let h = Sys.top_window(0)
+    while h != 0 {
+        let owner = 0u32
+        let _ = Sys.owner(h, mut owner)
+        if owner == pid && Sys.visible(h) != 0 && (Sys.get_long(h, GWL_EXSTYLE) & WS_EX_TOOLWINDOW) == 0 { return h }
+        h = Sys.next_window(h, GW_HWNDNEXT)
+    }
+    0
+}
+
+/// Lets any process bring its window forward. A second launch calls this before it asks the running one to show itself:
+/// the launch gave it that right, and the other one needs it. `acquire_with_signal` already does this.
+pub fn allow_any_foreground() needs { Sys } {
+    if supported() { let _ = Sys.allow_front(0xFFFF_FFFF) }
+}
