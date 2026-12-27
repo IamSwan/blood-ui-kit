@@ -11,15 +11,23 @@ linear struct Studio {
     w: ui.Scene<buk.Msg<Do>>
     s: State
     now: u64
+    draw: fn(State, buk.Kit<Do>, mut ui.View<buk.Msg<Do>>) -> ()
+    /// What stands in for the clipboard of the system.
+    clip: str = ""
 }
 
 fn Studio.open(width: f32, height: f32, dark: bool, large: bool, what: Scenery) -> Studio needs { ui.WindowHost, buk.Host, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    Studio.show(width, height, dark, large, if what is .Reference { reference } else { draw })?
+}
+
+/// A window on a page of its own.
+fn Studio.show(width: f32, height: f32, dark: bool, large: bool, draw: fn(State, buk.Kit<Do>, mut ui.View<buk.Msg<Do>>) -> ()) -> Studio needs { ui.WindowHost, buk.Host, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
     let files = buk.font_files()?
     let sh = ui.Window.open(width, height, "gallery", .Dark, .Headless { scale: if large { ui.BackingScale.Retina2x } else { ui.BackingScale.Scale1x }, min_w_pt: 0.0, min_h_pt: 0.0 })
     for i in 0..files.len() { let _ = sh.font(ui.FACE_USER + i.to_u8(), files[i], 0) }
     let x = Studio {
         sh: move sh, k: buk.Kit.new<Do>(dark, true, width, height), w: ui.Scene.open<buk.Msg<Do>>(4096, width, height)
-        s: State.new(what), now: 500000000
+        s: State.new(), now: 500000000, draw
     }
     dress(mut x.s, mut x.k)
     x.s.plain = .Image { image: x.sh.upload_image([120u8, 110, 150, 255][0..], 1, 1) }
@@ -33,8 +41,9 @@ fn Studio.close(move x: Studio) needs { ui.WindowHost } {
     sh.close()
 }
 
-fn Studio.input(mut x: Studio, move i: ui.Input) {
-    buk.feed(mut x.w, mut x.s, mut x.k, i, view, update)
+fn Studio.input(mut x: Studio, move i: ui.Input, button: ui.Button = .Left) {
+    let d = x.draw
+    buk.feed(mut x.w, mut x.s, mut x.k, i, ui.engine.InputMeta { button }, { s, k, mut v => d(s, k, mut v) }, update)
 }
 
 /// Time goes by.
@@ -47,7 +56,12 @@ fn Studio.rest(mut x: Studio, ms: u64) needs { ui.WindowHost } {
 }
 
 fn Studio.frame(mut x: Studio) needs { ui.WindowHost } {
-    buk.picture(x.s, mut x.k, mut x.w, mut x.sh, view)
+    let d = x.draw
+    buk.picture(x.s, mut x.k, mut x.w, mut x.sh, { s, k, mut v => d(s, k, mut v) })
+    let copied = x.k.clip.with { mut c => std.mem.replace(mut c, .None) }
+    if copied is .Some(text) { x.clip = move text }
+    let pastes = x.k.paste.with { mut p => std.mem.replace(mut p, false) }
+    if pastes { x.input(.Commit { text: x.clip.clone() }) }
 }
 
 fn Studio.key(mut x: Studio, key: ui.KeyIn, mods: ui.Mods = ui.Mods {}) needs { ui.WindowHost } {
@@ -88,6 +102,89 @@ fn Studio.drag(mut x: Studio, from: (f32, f32), to: (f32, f32)) needs { ui.Windo
     x.input(.Up { x: to.0, y: to.1 })
     x.rest(20)
 }
+
+/// What a screen reader calls by this name, and where it is.
+fn Studio.find(x: Studio, name: str) -> Option<(ui.Id, ui.Rect)> {
+    let bytes = x.w.a11y.curr.name_bytes()
+    let ids = x.w.slab.v.decl.id[0..]
+    for i in 0..ids.len {
+        let .Some(n) = x.w.a11y.node(ids[i]) else { continue }
+        if n.label_len.to_u64() != name.len { continue }
+        let from = n.label_at.to_u64()
+        let same = true
+        for j in 0..name.len { if bytes[from + j] != name.byte(j) { same = false } }
+        if same { return .Some((ids[i], x.w.rect_of(ids[i]) ?? n.bounds)) }
+    }
+    .None
+}
+
+fn Studio.there(x: Studio, name: str) -> bool { x.find(name) is .Some(_) }
+/// The place of it; nowhere when there is none.
+fn Studio.at(x: Studio, name: str) -> ui.Rect { if x.find(name) is .Some((_, r)) { r } else { ui.Rect { x: -1.0, y: -1.0, w: 0.0, h: 0.0 } } }
+/// For a look while a test is written.
+fn Studio.where(x: Studio, name: str) -> str {
+    let r = x.at(name)
+    "$name ${r.x.to_i64()},${r.y.to_i64()} ${r.w.to_i64()}x${r.h.to_i64()}"
+}
+
+/// What has the focus, for the same.
+fn Studio.holder(x: Studio) -> str { x.w.a11y.speak(x.w.focused()) }
+
+/// What a screen reader says of it.
+fn Studio.speaks(x: Studio, name: str) -> str { if x.find(name) is .Some((id, _)) { x.w.a11y.speak(id) } else { "" } }
+fn Studio.click_on(mut x: Studio, name: str) needs { ui.WindowHost } {
+    let r = x.at(name)
+    x.click(r.x + r.w / 2.0, r.y + r.h / 2.0)
+}
+
+/// The other button of the mouse.
+fn Studio.right_click(mut x: Studio, px: f32, py: f32) needs { ui.WindowHost } {
+    x.input(.Move { x: px, y: py })
+    x.input(.Down { x: px, y: py }, .Right)
+    x.input(.Up { x: px, y: py }, .Right)
+    x.rest(20)
+}
+
+fn Studio.wheel(mut x: Studio, px: f32, py: f32, dy: f32) needs { ui.WindowHost } {
+    x.input(.Move { x: px, y: py })
+    x.input(.Wheel { x: px, y: py, dy })
+    x.rest(400)
+}
+
+/// The whole window, 4 bytes for a point: blue, green, red, alpha.
+fn Studio.pixels(mut x: Studio) -> Vec<u8> needs { ui.WindowHost } {
+    x.frame()
+    let all: Vec<u8> = []
+    let n = (x.k.size.w * x.k.size.h).to_u64() * 4
+    for _ in 0..n { all.push(0u8) }
+    let _ = x.sh.read_pixels(mut all[0..])
+    all
+}
+
+/// 0xRRGGBB of one point.
+fn Studio.pixel(x: Studio, all: Vec<u8>, px: u64, py: u64) -> u32 {
+    let at = (py * x.k.size.w.to_u64() + px) * 4
+    (all[at + 2].to_u32() << 16) | (all[at + 1].to_u32() << 8) | all[at].to_u32()
+}
+
+/// The whole tree of a screen reader, a line for each.
+fn Studio.heard(x: Studio) -> str {
+    let out = ""
+    let ids = x.w.slab.v.decl.id[0..]
+    for i in 0..ids.len {
+        let s = x.w.a11y.speak(ids[i])
+        if s != "" && s != "group" { out.push(s); out.push("\n") }
+    }
+    out
+}
+
+fn Studio.told(mut x: Studio) -> str { std.mem.replace(mut x.s.told, "") }
+
+/// How far a scroll area whose key ends so is down.
+fn Studio.down(x: Studio, id: ui.Id) -> f32 { x.k.areas.with { mut m => if m.get_view(id) is .Some(a) { a.down } else { 0.0 } } }
+
+/// How far text of several lines is down in its box.
+fn Studio.typed_down(x: Studio, id: ui.Id) -> f32 { x.k.typed.with { mut m => if m.get_view(id) is .Some(e) { e.down } else { -1.0 } } }
 
 /// What the screens told since the last time.
 fn Studio.log(mut x: Studio) -> str { std.mem.replace(mut x.s.log, "") }

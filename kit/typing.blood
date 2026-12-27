@@ -36,6 +36,8 @@ struct Typed {
     marked: str = ""
     /// The eye of a secret is open.
     shown: bool = false
+    /// The eye itself: with the focus on it the secret stays open.
+    eye: ui.Id = ui.NO_KEY
     /// It has one line: Tab selects all of it.
     one: bool = true
 }

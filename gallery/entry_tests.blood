@@ -2,6 +2,11 @@
 namespace gallery
 
 priv const NOTE_AT: (f32, f32) = (300.0, 212.0)
+priv const SECRET_AT: (f32, f32) = (800.0, 212.0)
+priv const EYE_AT: (f32, f32) = (1040.0, 212.0)
+priv const WRONG: str = "Wrong note. A bracket is open. Close it with }."
+priv const KEYS_AT: (f32, f32) = (900.0, 512.0)
+priv const CLEAR_AT: (f32, f32) = (1040.0, 512.0)
 
 /// Everything of the text screen fits.
 priv fn texts() -> Studio needs { ui.WindowHost, buk.Host, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
@@ -10,11 +15,28 @@ priv fn texts() -> Studio needs { ui.WindowHost, buk.Host, std.sys.Env, std.sys.
     x
 }
 
+priv fn Studio.set(mut x: Studio, key: str, text: str) needs { ui.WindowHost } {
+    let _ = x.s.texts.insert(key.clone(), text.clone())
+    x.changed()
+}
+
+/// What Ctrl+A and Ctrl+C put into the clipboard, "-" for nothing.
+priv fn Studio.copied(mut x: Studio) -> str needs { ui.WindowHost } {
+    x.clip = "-"
+    x.ctrl(.Char { ch: 0x61 })
+    x.ctrl(.Char { ch: 0x63 })
+    x.clip.clone()
+}
+
+priv fn Studio.paste(mut x: Studio, text: str) needs { ui.WindowHost } {
+    x.clip = text.clone()
+    x.ctrl(.Char { ch: 0x76 })
+}
+
 test "enter breaks the line and tab leaves" {
     provide { std.sys.Host, buk.Host, ui.WindowHost } {
         let x = texts()?
-        let _ = x.s.texts.insert("note", "")
-        x.changed()
+        x.set("note", "")
         x.click(NOTE_AT.0, NOTE_AT.1)
         x.typed("a")
         x.key(.Space)
@@ -29,6 +51,189 @@ test "enter breaks the line and tab leaves" {
         x.typed("c")
         assert x.text("note") == "a  \n bc"
         assert x.text("empty-note") == "x"
+        assert std.text.contains(x.speaks("Note"), "a  ")
+        x.close()
+    }
+}
+
+test "a text box grows and then scrolls" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = texts()?
+        x.set("note", "")
+        x.click(NOTE_AT.0, NOTE_AT.1)
+        x.key(.Tab)
+        x.back()
+        let three = x.at("Note").h
+        x.typed("H")
+        x.key(.Enter)
+        x.key(.Enter)
+        assert x.at("Note").h == three
+        x.key(.Enter)
+        let four = x.at("Note").h
+        assert four > three
+        for _ in 4..12 { x.key(.Enter) }
+        let twelve = x.at("Note").h
+        assert twelve - three > 170.0 && twelve - three < 180.0
+        x.key(.Enter)
+        x.key(.Enter)
+        x.typed("H")
+        assert x.at("Note").h == twelve
+        let id = if x.find("Note") is .Some((i, _)) { i } else { ui.NO_KEY }
+        assert x.typed_down(id) > 30.0
+        x.ctrl(.Home)
+        assert x.typed_down(id) == 0.0
+        x.close()
+    }
+}
+
+test "tab brings a field into view" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = Studio.open(1100.0, 700.0, true, false, .App)?
+        x.place(4)
+        x.click(300.0, 500.0)
+        assert !x.seen(WRONG)
+        x.key(.Tab)
+        x.rest(400)
+        assert x.seen(WRONG)
+        x.typed("x")
+        assert x.seen(WRONG)
+        x.wheel(620.0, 500.0, 2000.0)
+        x.click(300.0, 580.0)
+        assert !x.seen("Password")
+        x.key(.Tab)
+        x.rest(400)
+        assert x.seen("Password")
+        x.typed("x")
+        assert x.seen("Password")
+        assert x.text("secret") == "x"
+        x.close()
+    }
+}
+
+/// Whole under the head and over the edge of the window.
+priv fn Studio.seen(x: Studio, name: str) -> bool {
+    let r = x.at(name)
+    r.h > 0.0 && r.y >= 148.0 && r.y + r.h <= 700.0
+}
+
+test "text to read is selected and copied" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = texts()?
+        x.drag((40.0, 955.0), (120.0, 955.0))
+        x.ctrl(.Char { ch: 0x63 })
+        assert x.clip.len > 5 && READ[0..x.clip.len] == x.clip
+        assert x.copied() == READ
+        x.typed("x")
+        x.ctrl(.Char { ch: 0x78 })
+        x.key(.Delete)
+        assert x.copied() == READ
+        x.close()
+    }
+}
+
+test "a hidden secret is not copied and never read aloud" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = texts()?
+        x.click(SECRET_AT.0, SECRET_AT.1)
+        assert !std.text.contains(x.speaks("Password"), "blue")
+        assert x.copied() == "-"
+        x.ctrl(.Char { ch: 0x78 })
+        assert x.clip == "-" && x.text("secret") == "-"
+        // The eye shows it, and typing goes on.
+        x.click(EYE_AT.0, EYE_AT.1)
+        assert !std.text.contains(x.speaks("Password"), "blue")
+        assert x.copied() == "blue-hour-42"
+        x.paste("red hills")
+        assert x.text("secret") == "red hills"
+        // It stays while the focus is on the eye, and goes with it.
+        x.key(.Tab)
+        x.back()
+        assert x.copied() == "red hills"
+        x.key(.Tab)
+        x.key(.Tab)
+        x.click(SECRET_AT.0, SECRET_AT.1)
+        assert x.copied() == "-"
+        // The keys turn it both ways on the eye.
+        x.key(.Tab)
+        x.key(.Space)
+        x.key(.Space)
+        x.back()
+        assert x.copied() == "-"
+        // The app takes it away: it is gone for good, and the next one is hidden.
+        x.click(EYE_AT.0, EYE_AT.1)
+        x.set("secret", "")
+        x.ctrl(.Char { ch: 0x7a })
+        assert x.text("secret") == ""
+        x.typed("n")
+        assert x.copied() == "-"
+        x.key(.Enter)
+        assert x.log() == "secret;"
+        x.close()
+    }
+}
+
+test "a key field begins and ends" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = texts()?
+        x.click(KEYS_AT.0, KEYS_AT.1)
+        assert x.log() == "begin;"
+        assert x.s.waiting
+        x.click(KEYS_AT.0, KEYS_AT.1)
+        assert x.s.waiting
+        assert x.log() == ""
+        x.key(.Escape)
+        assert !x.s.waiting
+        assert x.log() == "end;"
+        // The focus stayed. Tab ends it too, as a click elsewhere does.
+        x.key(.Enter)
+        x.key(.Tab)
+        assert x.log() == "begin;end;"
+        x.back()
+        x.back()
+        x.key(.Space)
+        x.click(NOTE_AT.0, NOTE_AT.1)
+        assert x.log() == "begin;end;"
+        // The keys the app hears: Ctrl+S is one of them, not the one of the screen.
+        x.click(KEYS_AT.0, KEYS_AT.1)
+        x.ctrl(.Char { ch: 0x73 })
+        assert x.log() == "begin;keys;"
+        assert x.told() == ""
+        assert !x.s.waiting
+        assert x.there("Take a picture: Ctrl + S")
+        // The button that empties it goes, and the focus is on the field.
+        x.click(CLEAR_AT.0, CLEAR_AT.1)
+        assert x.log() == "cleared;"
+        assert x.there("Take a picture: Not set")
+        x.key(.Enter)
+        assert x.log() == "begin;"
+        x.close()
+    }
+}
+
+test "enter in a dialog is a line only in a text box" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = texts()?
+        x.s.notes = true
+        x.changed()
+        x.typed("a")
+        x.key(.Enter)
+        x.typed("b")
+        assert x.text("dialog-note") == "a\nb"
+        assert x.s.notes
+        x.back()
+        x.key(.Enter)
+        assert !x.s.notes
+        assert x.log() == "accepted;"
+        x.close()
+    }
+}
+
+test "a setting has a link even when it is disabled" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = texts()?
+        x.click(836.0, 915.0)
+        x.click(811.0, 975.0)
+        assert x.log() == "link;again;"
         x.close()
     }
 }
@@ -40,9 +245,107 @@ test "a dialog selects the text of its first field" {
         x.key(.Escape)
         x.s.asks = true
         x.changed()
-        let _ = x.shot("E:/project/blood-ui-kit/out", "asked")
         x.typed("n")
         assert x.text("ref-asked") == "n"
+        x.close()
+    }
+}
+
+// ---- A window with nothing but a secret ----
+
+priv fn one_secret(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
+    v.col("one", ui.Box { w: .Fixed { pt: 400.0 } }) { mut v =>
+        buk.secret(k, mut v, "s", buk.Secret { name: "S", text: s.text("s", ""), disabled: s.flag("off", false) }, { t => .Type { key: "s", text: t.clone() } })
+    }
+}
+
+priv fn secrets(text: str) -> Studio needs { ui.WindowHost, buk.Host, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let x = Studio.show(400.0, 60.0, true, false, one_secret)?
+    x.set("s", text)
+    x
+}
+
+test "keys that go by words reveal nothing of a hidden secret" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = secrets("red hills far")?
+        x.click(60.0, 20.0)
+        x.key(.End)
+        x.ctrl(.Left)
+        x.typed("X")
+        assert x.text("s") == "red hills farX"
+        x.ctrl(.Backspace)
+        assert x.text("s") == "red hills farX"
+        x.ctrl(.Left, true)
+        x.typed("Y")
+        assert x.text("s") == "red hills farXY"
+        x.ctrl(.Backspace, true)
+        x.key(.Home)
+        x.ctrl(.Delete)
+        x.ctrl(.Delete, true)
+        assert x.text("s") == "red hills farXY"
+        x.ctrl(.Right)
+        x.typed("Z")
+        assert x.text("s") == "Zred hills farXY"
+        x.key(.Right)
+        x.typed("q")
+        assert x.text("s") == "Zrqed hills farXY"
+        x.close()
+    }
+}
+
+test "a click on a hidden secret selects all of it" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = secrets("red hills far")?
+        x.click(60.0, 20.0)
+        x.typed("Y")
+        assert x.text("s") == "Y"
+        x.click(60.0, 20.0)
+        x.paste("new one")
+        assert x.text("s") == "new one"
+        x.close()
+    }
+}
+
+test "a shown secret hides when the app sets another or turns it off" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = secrets("first")?
+        x.click(380.0, 20.0)
+        assert x.copied() == "first"
+        x.key(.End)
+        x.typed("x")
+        assert x.copied() == "firstx"
+        x.set("s", "second")
+        assert x.copied() == "-"
+        x.click(380.0, 20.0)
+        assert x.copied() == "second"
+        let _ = x.s.flags.insert("off", true)
+        x.changed()
+        let _ = x.s.flags.insert("off", false)
+        x.changed()
+        x.click(60.0, 20.0)
+        assert x.copied() == "-"
+        x.close()
+    }
+}
+
+test "line breaks in a secret become spaces and a disabled one takes nothing" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = secrets("")?
+        x.click(60.0, 20.0)
+        x.paste("one\r\ntwo\nthree\rfour")
+        assert x.text("s") == "one two three four"
+        x.set("s", "abcd")
+        x.key(.Home)
+        x.key(.Right)
+        x.key(.Right)
+        x.paste("x\r\ny")
+        x.typed("Z")
+        assert x.text("s") == "abx yZcd"
+        let _ = x.s.flags.insert("off", true)
+        x.changed()
+        x.click(60.0, 20.0)
+        x.typed("e")
+        assert x.text("s") == "abx yZcd"
         x.close()
     }
 }

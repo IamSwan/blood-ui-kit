@@ -6,7 +6,7 @@ priv fn sheet_box(k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>, pad: f32) -> ui.B
 }
 
 fn lists_screen(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
-    buk.screen(k, mut v, "lists", buk.Screen {}) { mut v =>
+    buk.screen(k, mut v, "lists", buk.Screen { escape: .Some(.Tell { what: "escape" }), save: .Some(.Tell { what: "save" }) }) { mut v =>
         buk.head(k, mut v, buk.Head { page: true, title: "Lists", sub: "Long lists, and choices that need words." }) { mut _v => () }
         buk.page_body(k, mut v, "body", buk.Page { gap: 36.0, keep: true }) { mut v =>
             section(k, mut v, "ways", "Choice cards") { mut v =>

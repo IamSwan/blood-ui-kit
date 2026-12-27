@@ -1,0 +1,61 @@
+/// What a screen reader hears. The engine names a control by the words in it, and passes the names given with
+/// `describe_click_label` on only under Android. So the kit derives the tree itself, from a declaration where a
+/// control that has such a name carries it as its own text.
+namespace buk
+
+/// A node as it was before it lent its place to a name.
+@derive(Copy)
+priv struct Lent { at: u64, kind: ui.engine.Kind, text_at: u32, text_len: u32 }
+
+priv fn acts<M>(w: ui.Scene<buk.Msg<M>>, i: u64) -> bool { w.slab.v.decl.msg[i] is .Some(_) }
+
+priv fn lend<M>(mut w: ui.Scene<buk.Msg<M>>, mut lent: Vec<Lent>, i: u64, kind: ui.engine.Kind, at: u32, len: u32) {
+    lent.push(Lent { at: i, kind: w.slab.v.decl.kind[i], text_at: w.slab.v.decl.text_at[i], text_len: w.slab.v.decl.text_len[i] })
+    w.slab.v.decl.kind[i] = kind
+    w.slab.v.decl.text_at[i] = at
+    w.slab.v.decl.text_len[i] = len
+}
+
+/// After a frame. `fresh` when it was laid out anew.
+fn hear<M>(mut w: ui.Scene<buk.Msg<M>>, fresh: bool) {
+    let lent = Vec.new<Lent>()
+    for m in 0..w.slab.v.decl.marks.len() {
+        let mark = w.slab.v.decl.marks[m]
+        if mark.extra != ui.engine.MARK_CLICK_LABEL || mark.value_len == 0 { continue }
+        let i = mark.node.to_u64()
+        let end = w.slab.v.decl.end[i].to_u64()
+        if w.slab.v.decl.kind[i] is .Spacer { continue }
+        // What is off has no message, and is a control all the same.
+        let own = acts(w, i)
+        for q in 0..w.slab.v.decl.marks.len() {
+            let other = w.slab.v.decl.marks[q]
+            if other.node == mark.node && ((other.flags & ui.DISABLED) != 0 || other.is_switch || other.extra == ui.engine.MARK_RADIO) { own = true }
+        }
+        let inner = false
+        for j in i + 1..end { if acts(w, j) { inner = true } }
+        lend(mut w, mut lent, i, if own { .Button } else { .Text }, mark.value_at, mark.value_len)
+        // Its own words would be read a second time.
+        if own || !inner {
+            let j = i + 1
+            while j < end {
+                if acts(w, j) { j = w.slab.v.decl.end[j].to_u64() }
+                else {
+                    lend(mut w, mut lent, j, .Spacer, 0, 0)
+                    j += 1
+                }
+            }
+        }
+    }
+    let _ = w.a11y.swap_defer_sync(false)
+    w.a11y.begin()
+    w.a11y.sync(w.slab.v.decl, w.slab.shown, w.eph, fresh)
+    let _ = w.a11y.swap_defer_sync(true)
+    let n = lent.len()
+    for x in 0..n {
+        // From the last to the first, for a node that lent its place twice.
+        let l = lent[n - 1 - x]
+        w.slab.v.decl.kind[l.at] = l.kind
+        w.slab.v.decl.text_at[l.at] = l.text_at
+        w.slab.v.decl.text_len[l.at] = l.text_len
+    }
+}

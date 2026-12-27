@@ -3,7 +3,7 @@ namespace gallery
 
 /// One thing in the middle, its settings beside it and its tools under it.
 fn stage_sample(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
-    buk.screen(k, mut v, "stage", buk.Screen { fades: false }) { mut v =>
+    buk.screen(k, mut v, "stage", buk.Screen { escape: .Some(.Tell { what: "escape" }), save: .Some(.Tell { what: "save" }), fades: false }) { mut v =>
         buk.head_menu(k, mut v, buk.Head { title: "Harbour", sub: "Picture 3 of 12", leads: .Some(.Say { what: "sub" }) }, rows(), { i => .Say { what: "menu$i" } }) { mut v =>
             buk.button(k, mut v, "delete", buk.Button { icon: .Trash, tip: "Delete" }, .Say { what: "delete" })
             buk.button(k, mut v, "done", buk.Button { text: "Done", kind: .Main }, .Say { what: "done" })
@@ -59,7 +59,7 @@ priv fn stage_dock(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
 /// A list of large cards.
 fn page_sample(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
     let chosen = s.choice("open", 1)
-    buk.screen(k, mut v, "page", buk.Screen {}) { mut v =>
+    buk.screen(k, mut v, "page", buk.Screen { escape: .Some(.Tell { what: "escape" }), save: .Some(.Tell { what: "save" }) }) { mut v =>
         buk.head(k, mut v, buk.Head { page: true, title: "Pictures", sub: "Pick one to open it." }) { mut v =>
             buk.search(k, mut v, "search", buk.Search { text: s.text("page-sought", "") }, { t => .Type { key: "page-sought", text: t.clone() } })
             buk.button(k, mut v, "import", buk.Button { text: "Import a file", icon: .Plus }, .Nothing)
@@ -85,7 +85,7 @@ fn page_sample(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
 
 /// Settings. Every change applies at once.
 fn settings_sample(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
-    buk.screen(k, mut v, "settings", buk.Screen {}) { mut v =>
+    buk.screen(k, mut v, "settings", buk.Screen { escape: .Some(.Tell { what: "escape" }), save: .Some(.Tell { what: "save" }) }) { mut v =>
         buk.head(k, mut v, buk.Head { page: true, title: "Settings", sub: "Every change applies at once." }) { mut v =>
             k.start_here(v)
             buk.segments(k, mut v, "pages", buk.Segments { name: "Pages", current: s.choice("pages", 0) }, [buk.Choice { text: "Settings" }, buk.Choice { text: "About" }],

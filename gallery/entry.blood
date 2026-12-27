@@ -19,7 +19,7 @@ priv fn own_secret(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>, key: s
 priv fn show_keys(k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>, key: str, move f: buk.KeyField<Do>) { buk.key_field(k, mut v, key, f, { _ => .None }) }
 
 fn texts_screen(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
-    buk.screen(k, mut v, "text", buk.Screen {}) { mut v =>
+    buk.screen(k, mut v, "text", buk.Screen { escape: .Some(.Tell { what: "escape" }), save: .Some(.Tell { what: "save" }) }) { mut v =>
         buk.head(k, mut v, buk.Head { page: true, title: "Text", sub: "What people type, read and press." }) { mut _v => () }
         buk.page_body(k, mut v, "body", buk.Page {}) { mut v =>
             buk.columns(k, mut v, "columns", { _w, mut v => texts_left(s, k, mut v) }, { _w, mut v => texts_right(s, k, mut v) })

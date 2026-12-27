@@ -505,6 +505,10 @@ priv fn eye<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, glyph: buk.I
     let g = v.open_row(key, ui.Box { w: .Fixed { pt: 32.0 }, h: .Fixed { pt: 32.0 }, align: .Center, justify: .Center, style })
     let id = v.last_id()
     k.note(id, tip, !enabled)
+    if k.typed_take(field) is .Some(e) {
+        e.eye = id
+        k.typed_put(field, move e)
+    }
     if enabled { v.on_click(.Kit(.Reveal { id: field })) }
     v.describe_click_label(tip)
     ring(k, mut v, id, buk.RADIUS_CONTROL, buk.FOCUS_OFFSET, k.t.ink)

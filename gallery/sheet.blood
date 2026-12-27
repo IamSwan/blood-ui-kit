@@ -77,7 +77,7 @@ priv fn buttons(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>, key: str,
 }
 
 fn sheet_screen(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
-    buk.screen(k, mut v, "sheet", buk.Screen {}) { mut v =>
+    buk.screen(k, mut v, "sheet", buk.Screen { escape: .Some(.Tell { what: "escape" }), save: .Some(.Tell { what: "save" }) }) { mut v =>
         buk.head(k, mut v, buk.Head { page: true, title: "Widgets", sub: "Every widget in every state.", sub_icon: .Info, action: .Some(("Rename", .Asks { on: true, say: "" })) }) { mut _v => () }
         buk.page_body(k, mut v, "body", buk.Page {}) { mut v =>
             buk.columns(k, mut v, "columns", { _w, mut v => sheet_left(s, k, mut v) }, { _w, mut v => sheet_right(s, k, mut v) })

@@ -126,6 +126,8 @@ pub linear struct Kit<M> {
     start: std.sync.Mutex<ui.Id>
     /// The text that takes the focus next is selected.
     whole_text: bool = false
+    /// The secret that is open while its eye has the focus.
+    peek: ui.Id = ui.NO_KEY
     toasts: buk.Toasts<M>
     toast_open: bool = false
     /// Where a message stands when not at the bottom in the middle: above what the app has there, and beside a sidebar.

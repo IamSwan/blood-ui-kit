@@ -101,7 +101,8 @@ priv fn Kit.take<M>(mut k: buk.Kit<M>, w: ui.Scene<buk.Msg<M>>, e: buk.Event) {
                 e.place(e.text.len, false)
                 k.typed_put(id, move e)
             }
-            k.wants = .Some(id)
+            // The keys stay on the eye.
+            if k.by_key { k.peek = id } else { k.wants = .Some(id) }
             k.caret_due = 0
         }
         .Bar { id, b } => k.bar_to(id, b)
@@ -141,10 +142,12 @@ pub fn feed<S, M: std.Clone + std.Storable>(
     mut s: S,
     mut k: buk.Kit<M>,
     input: ui.Input,
+    meta: ui.engine.InputMeta,
     draw: |S, buk.Kit<M>, mut ui.View<buk.Msg<M>>| -> () from { draw },
     update: |mut S, mut buk.Kit<M>, move M, mut ui.Cmds<buk.Msg<M>>| -> () from { update },
 ) {
-    let (drv, pump) = ui.engine.InputDriver.begin_input(mut w, input, 0)
+    let meta = ui.engine.InputMeta { mods: if input is .Key { mods, .. } { mods } else { meta.mods }, time_ns: w.now_ns, ..meta }
+    let (drv, pump) = ui.engine.InputDriver.begin_input_with_meta(mut w, input, 0, meta)
     loop {
         match move pump {
             .Done => break
@@ -185,6 +188,7 @@ pub fn picture<S, M: std.Clone + std.Storable>(
     draw: |S, buk.Kit<M>, mut ui.View<buk.Msg<M>>| -> () from { draw },
 ) needs { ui.WindowHost } {
     let kind = w.step_host_with(s, mut sh) { s, mut v => whole(s, k, mut v, draw) }
+    hear(mut w, !(kind is .Idle | .Paint))
     let _ = sh.present_offscreen(mut w, kind, false)
     k.mind_shades(mut sh, mut w)
     k.mind_pictures(mut sh, mut w)
@@ -243,10 +247,12 @@ pub fn Kit.run<S, M: std.Clone + std.Storable>(
         let pastes = k.paste.with { mut p => std.mem.replace(mut p, false) }
         if pastes {
             if ui.engine.host_clipboard_read(sh.core.host_handle()) is .Some(text) {
-                feed(mut w, mut s, mut k, .Commit { text: move text }, draw, update)
+                feed(mut w, mut s, mut k, .Commit { text: move text }, ui.engine.InputMeta {}, draw, update)
             }
         }
         let kind = w.step_host_with(s, mut sh) { s, mut v => whole(s, k, mut v, draw) }
+        hear(mut w, !(kind is .Idle | .Paint))
+        if !w.a11y.update.is_empty() { ui.engine.Backend.access(mut sh, w.a11y) }
         let _ = sh.present(mut w, kind, w.wants_frame())
         k.mind_input(mut sh, w)
         if k.framed { frame_holes(sh, w, mut k.holes) }
@@ -356,8 +362,14 @@ const BLINK_NS: u64 = 500000000
 
 /// The focus goes to `to`: a secret that was open closes, and a key selects all of a text of one line.
 priv fn Kit.text_focus<M>(mut k: buk.Kit<M>, to: ui.Id) {
+    let peek = k.peek
+    k.peek = ui.NO_KEY
+    if !peek.is_none() && to != peek { if k.typed_take(peek) is .Some(e) {
+        if e.eye != to { e.shown = false } else { k.peek = peek }
+        k.typed_put(peek, move e)
+    } }
     if k.typed_take(k.focus) is .Some(e) {
-        e.shown = false
+        if e.shown && to == e.eye { k.peek = k.focus } else { e.shown = false }
         e.marked = ""
         e.press = .Up
         k.typed_put(k.focus, move e)
@@ -405,17 +417,45 @@ priv fn Kit.mind_text<M>(mut k: buk.Kit<M>, w: ui.Scene<buk.Msg<M>>) -> bool {
 
 /// The control Tab goes to: a row of chips or cards is one stop, so its other items are passed.
 fn Kit.next_stop<M>(k: buk.Kit<M>, mut w: ui.Scene<buk.Msg<M>>, back: bool) -> ui.Id {
-    let start = w.eph.focus
-    let to = start
-    for _ in 0..1000 {
-        to = ui.tab_focus(w, back)
-        if to.is_none() || to == start { break }
-        let skip = k.notes.with { mut m => if m.get_view(to) is .Some(n) { n.skip } else { false } }
-        if !skip { break }
-        w.eph.focus = to
+    // The order of the engine knows only what is in view, so the kit goes through all that was declared.
+    let from: u64 = 0
+    let end = w.slab.v.decl.len()
+    for i in 0..w.slab.v.decl.len() {
+        if !w.slab.v.decl.is_overlay(i) || !w.slab.v.decl.style_of(i).blocks_input { continue }
+        from = i
+        end = w.slab.v.decl.end[i].to_u64()
     }
-    w.eph.focus = start
-    to
+    let acts = Vec.new<u64>()
+    for i in from..end { if w.slab.v.decl.msg[i] is .Some(_) { acts.push(i) } }
+    for q in 0..w.slab.v.decl.marks.len() {
+        let mark = w.slab.v.decl.marks[q]
+        let i = mark.node.to_u64()
+        if i < from || i >= end || !(mark.draggable || mark.input_handler) || w.slab.v.decl.msg[i] is .Some(_) { continue }
+        acts.push(i)
+    }
+    acts.sort()
+    let first = ui.NO_KEY
+    let last = ui.NO_KEY
+    let before = ui.NO_KEY
+    let after = ui.NO_KEY
+    let seen = false
+    for i in 0..acts.len() {
+        if i > 0 { if acts[i] == acts[i - 1] { continue } }
+        let id = w.slab.v.decl.id[acts[i]]
+        if id == w.eph.focus {
+            seen = true
+            continue
+        }
+        if ui.engine.is_modal_backdrop(w.slab.v.decl, acts[i]) { continue }
+        let skip = k.notes.with { mut m => if m.get_view(id) is .Some(n) { n.skip } else { false } }
+        if skip { continue }
+        if first.is_none() { first = id }
+        if !seen { before = id } else if after.is_none() { after = id }
+        last = id
+    }
+    if first.is_none() { return w.eph.focus }
+    if !seen { return if back { last } else { first } }
+    if back { if before.is_none() { last } else { before } } else if after.is_none() { first } else { after }
 }
 
 /// A tooltip shows once the pointer has rested on a control, where the pointer is, and goes when it leaves.
