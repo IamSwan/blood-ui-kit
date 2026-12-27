@@ -124,6 +124,11 @@ pub linear struct Kit<M> {
     screen: ui.Id = ui.NO_KEY
     screen_now: std.sync.Mutex<ui.Id>
     start: std.sync.Mutex<ui.Id>
+    /// The last of those: where the screen begins, for a focus that got lost.
+    begin: ui.Id = ui.NO_KEY
+    lost: bool = false
+    /// What was turned off while it had the focus.
+    was: ui.Id = ui.NO_KEY
     /// The text that takes the focus next is selected.
     whole_text: bool = false
     /// The secret that is open while its eye has the focus.

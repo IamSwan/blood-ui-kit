@@ -58,17 +58,9 @@ pub fn Kit.start_here<M>(k: buk.Kit<M>, v: ui.View<buk.Msg<M>>) {
 
 /// The first Tab stop declared after `before`.
 fn Kit.stop_after<M>(k: buk.Kit<M>, w: ui.Scene<buk.Msg<M>>, before: ui.Id) -> ui.Id {
-    let ids = w.slab.v.decl.id[0..]
-    let from = 0u64
-    while from < ids.len && ids[from] != before { from = from + 1 }
-    let tabs = w.routing.displayed.tabs[0..]
-    for i in from + 1..ids.len {
-        for n in 0..tabs.len {
-            if (ui.Id { bits: tabs[n].owner.key }) != ids[i] { continue }
-            let skip = k.notes.with { mut m => if m.get_view(ids[i]) is .Some(x) { x.skip } else { false } }
-            if !skip { return ids[i] }
-        }
-    }
+    let from = node_of(w, before)
+    let stops = k.stops_of(w)
+    for i in 0..stops.len() { if stops[i] > from { return w.slab.v.decl.id[stops[i]] } }
     ui.NO_KEY
 }
 
@@ -364,6 +356,7 @@ pub fn notices<M: std.Clone>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, all: [bu
 fn Kit.mind_screen<M>(mut k: buk.Kit<M>, w: ui.Scene<buk.Msg<M>>) -> bool {
     let now = k.screen_now.with { mut n => n }
     let start = k.start.with { mut s => std.mem.replace(mut s, ui.NO_KEY) }
+    if now != k.screen || !start.is_none() { k.begin = start }
     if now == k.screen { return false }
     k.screen = now
     k.open = .None

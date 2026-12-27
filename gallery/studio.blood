@@ -157,7 +157,7 @@ fn Studio.pixels(mut x: Studio) -> Vec<u8> needs { ui.WindowHost } {
     let all: Vec<u8> = []
     let n = (x.k.size.w * x.k.size.h).to_u64() * 4
     for _ in 0..n { all.push(0u8) }
-    let _ = x.sh.read_pixels(mut all[0..])
+    x.sh.read_pixels(mut all[0..])
     all
 }
 
@@ -211,8 +211,8 @@ fn Studio.shot(mut x: Studio, dir: str, name: str) -> bool needs { ui.WindowHost
 
 /// Another screen of the gallery, once it is there.
 fn Studio.size(mut x: Studio, w: f32, h: f32) needs { ui.WindowHost } {
-    let _ = x.sh.resize(w, h)
-    x.input(.Resize { w, h })
+    x.sh.set_logical_size(w.to_u32(), h.to_u32())
+    x.input(.Resize { width: w, height: h })
     x.rest(300)
 }
 
@@ -232,13 +232,13 @@ fn shots(dir: str, only: str) -> u8 needs { ui.WindowHost, buk.Host, std.sys.Env
             for large in [false, true] {
                 let x = Studio.open(1560.0, 1100.0, dark, large, .Reference)?
                 let name = "widgets-$theme-at-${if large { "2" } else { "1" }}"
-                let _ = x.shot(dir, name)
+                x.shot(dir, name)
                 x.click(650.0, 52.0)
-                let _ = x.shot(dir, "$name-menu")
+                x.shot(dir, "$name-menu")
                 x.key(.Escape)
                 x.s.asks = true
                 x.w.invalidate()
-                let _ = x.shot(dir, "$name-dialog")
+                x.shot(dir, "$name-dialog")
                 x.close()
             }
         }
@@ -249,7 +249,7 @@ fn shots(dir: str, only: str) -> u8 needs { ui.WindowHost, buk.Host, std.sys.Env
                 let x = Studio.open(w, h, dark, false, .App)?
                 x.k.framed = true
                 x.place(i.to_i64())
-                let _ = x.shot(dir, if whole { "${SCREENS[i]}-whole-$theme" } else { "${SCREENS[i]}-${w.to_i64()}x${h.to_i64()}-$theme" })
+                x.shot(dir, if whole { "${SCREENS[i]}-whole-$theme" } else { "${SCREENS[i]}-${w.to_i64()}x${h.to_i64()}-$theme" })
                 x.close()
             }
         }

@@ -33,6 +33,12 @@ fn hear<M>(mut w: ui.Scene<buk.Msg<M>>, fresh: bool) {
         }
         let inner = false
         for j in i + 1..end { if acts(w, j) { inner = true } }
+        // A control that is off, or has a name of its own.
+        for q in 0..w.slab.v.decl.marks.len() {
+            let other = w.slab.v.decl.marks[q]
+            let on = other.node.to_u64()
+            if on > i && on < end && (other.extra == ui.engine.MARK_CLICK_LABEL || (other.flags & ui.DISABLED) != 0) { inner = true }
+        }
         lend(mut w, mut lent, i, if own { .Button } else { .Text }, mark.value_at, mark.value_len)
         // Its own words would be read a second time.
         if own || !inner {

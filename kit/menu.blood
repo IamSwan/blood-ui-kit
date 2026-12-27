@@ -112,10 +112,19 @@ fn context_ways<M>(mut v: ui.View<buk.Msg<M>>, id: ui.Id) {
     // The Menu key comes as this one.
     v.on_key(.F { n: 10 }, ui.Mods {}, .Kit(.MenuKey { id }))
     v.on_input { move e =>
-        match e.kind {
-            .Up { button } => if button is .Right { .Send(.Kit(.Context { id, x: e.x, y: e.y })) } else { .Pass }
-            _ => .Pass
+        right_asks(e, id)
+    }
+}
+
+/// The right button asks for the menu of `id` when it goes up. Only who takes the press hears of that.
+fn right_asks<M>(e: ui.InputEvent, id: ui.Id) -> ui.Reply<buk.Msg<M>> {
+    match e.kind {
+        .Down { button, .. } => if button is .Right { .Take } else { .Pass }
+        .Up { button } => {
+            let on = e.x >= 0.0 && e.y >= 0.0 && e.x < e.rect.w && e.y < e.rect.h
+            if button is .Right { if on { .Send(.Kit(.Context { id, x: e.rect.x + e.x, y: e.rect.y + e.y })) } else { .Take } } else { .Pass }
         }
+        _ => .Pass
     }
 }
 

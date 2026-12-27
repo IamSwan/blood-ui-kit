@@ -247,12 +247,9 @@ fn large_card_face<M>(
         }
     }
     if has_menu {
-        k.note(words_id, "", true)
+        k.note(words_id, "", true, face, -1, true)
         v.on_input { move e =>
-            match e.kind {
-                .Up { button } => if button is .Right { .Send(.Kit(.Context { id: face, x: e.x, y: e.y })) } else { .Pass }
-                _ => .Pass
-            }
+            right_asks(e, face)
         }
     }
     (move whole, if k.is_open(face) { face } else if k.is_open(more) { more } else { ui.NO_KEY })

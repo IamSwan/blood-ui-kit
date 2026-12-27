@@ -1,0 +1,185 @@
+/// What the window does for every app: the bar, the keys of every screen, messages, the menu of the cards, dialogs.
+namespace gallery
+
+test "Esc and Ctrl+S work on every screen" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = Studio.open(1100.0, 700.0, true, false, .App)?
+        for place in 0i64..6 {
+            x.place(place)
+            x.key(.Escape)
+            x.ctrl(.Char { ch: 0x73 })
+            assert x.told() == "escape;save;"
+        }
+        // In a text field too; Esc empties the search first.
+        x.place(2)
+        x.click(800.0, 82.0)
+        x.typed("a")
+        x.ctrl(.Char { ch: 0x73 })
+        x.key(.Escape)
+        assert x.told() == "save;"
+        x.key(.Escape)
+        assert x.told() == "escape;"
+        x.close()
+    }
+}
+
+test "tab goes from the bar to the screen to the message" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = Studio.open(1100.0, 700.0, true, false, .App)?
+        x.place(1)
+        x.k.toast_undo("Deleted Harbour", .Say { what: "toast" })
+        x.changed()
+        // The last two stops of the screen are the rows of chips.
+        x.key(.Tab)
+        x.key(.Tab)
+        x.key(.Enter)
+        assert x.log() == "toast;"
+        // Its button took the focus with it, so the screen has it again: the same keys lead back.
+        x.key(.Tab)
+        x.key(.Tab)
+        // Now on the first of the six places: the others and the button of the app, then the title of the screen, which opens
+        // its menu.
+        for _ in 0..7 {
+            x.key(.Tab)
+        }
+        x.key(.Enter)
+        x.key(.Enter)
+        assert x.log() == "menu0;"
+        x.close()
+    }
+}
+
+test "a notice moves the screen down" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = Studio.open(1100.0, 700.0, true, false, .App)?
+        x.place(1)
+        x.s.notices = 2
+        x.changed()
+        x.click(1010.0, 76.0)
+        x.click(930.0, 76.0)
+        assert x.log() == "notice0;later0;"
+        // Two bands of 48 with 8 under each.
+        x.click(1024.0, 82.0 + 112.0)
+        assert x.log() == "done;"
+        x.close()
+    }
+}
+
+test "the bar goes to places and has the buttons of the window" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = Studio.open(1100.0, 700.0, true, false, .App)?
+        x.place(1)
+        x.k.framed = true
+        x.changed()
+        x.click(270.0, 26.0)
+        assert x.s.place == 2
+        for (at, name) in [(990.0f32, "Minimise"), (1034.0, "Maximise"), (1078.0, "Close")] {
+            x.click(at, 26.0)
+            assert x.at(name).x <= at && x.at(name).x + x.at(name).w >= at
+            let asked = std.mem.replace(mut x.k.pane, .None)
+            assert asked is .Some(_)
+        }
+        x.close()
+    }
+}
+
+test "a card asks for its menu" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = Studio.open(1100.0, 700.0, true, false, .App)?
+        x.place(2)
+        x.right_click(200.0, 300.0)
+        let first = x.at("Rename")
+        assert first.x >= 200.0 && first.x < 210.0 && first.y >= 300.0 && first.y < 310.0
+        assert x.k.open is .Some(_)
+        x.key(.Down)
+        x.key(.Enter)
+        assert x.log() == "row1;"
+        assert x.k.open is .None
+        // With the keys; a new screen closes it.
+        x.key(.Right)
+        x.key(.F { n: 10 }, ui.Mods { shift: true })
+        assert x.k.open is .Some(_)
+        x.key(.Enter)
+        assert x.log() == "row0;"
+        x.key(.F { n: 10 }, ui.Mods { shift: true })
+        x.place(3)
+        assert x.k.open is .None
+        x.close()
+    }
+}
+
+test "the kit answers the samples" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = Studio.open(1100.0, 700.0, true, false, .App)?
+        x.place(1)
+        for (what, says) in [("done", "Saved"), ("delete", "Deleted Harbour"), ("stop", "Export stopped"), ("accepted", "Renamed")] {
+            x.s.say(mut x.k, what)
+            x.changed()
+            assert x.there(says)
+        }
+        x.close()
+    }
+}
+
+test "a dialog veils the window and gives the focus back" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = Studio.open(1100.0, 700.0, true, false, .App)?
+        x.place(3)
+        // The button of the last setting asks.
+        x.click(1029.0, 381.0)
+        assert x.s.asks && x.k.asking()
+        x.ctrl(.Char { ch: 0x73 })
+        x.key(.Escape)
+        assert !x.s.asks && !x.k.asking()
+        // No key reaches the screen.
+        assert x.told() == ""
+        assert x.log() == "cancelled;"
+        // The button has the focus again.
+        x.key(.Enter)
+        assert x.s.asks
+        x.close()
+    }
+}
+
+// ---- The words of the kit ----
+
+priv fn spoken_page(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
+    let g = v.open_col("in", ui.Box {})
+    let many = Vec.new<buk.Pick>()
+    if !s.flag("none", false) { for t in ["{}", "Welsh", "Xhosa", "Zulu"] { many.push(buk.Pick { text: t.clone(), checked: true }) } }
+    let list = v.open_col("list", ui.Box { h: .Fixed(300.0) })
+    buk.pick_list(k, mut v, "list", buk.Picks { name: "List", entries: many.clone() }, { _ => .Nothing }, .Nothing)
+    v.end(move list)
+    buk.pick_button(k, mut v, "many", buk.PickButton { picks: buk.Picks { name: "Many", entries: move many } }, { _ => .Nothing }, .Nothing)
+    buk.pick_button(k, mut v, "empty", buk.PickButton { picks: buk.Picks { name: "Empty" } }, { _ => .Nothing }, .Nothing)
+    buk.key_field(k, mut v, "unset", buk.KeyField { name: "Unset", begin: .Some(.Nothing) }, { _ => .None })
+    buk.key_field(k, mut v, "waiting", buk.KeyField { name: "Waiting", waiting: true, begin: .Some(.Nothing) }, { _ => .None })
+    buk.key_field(k, mut v, "set", buk.KeyField { name: "Set", keys: ["Ctrl"], begin: .Some(.Nothing) }, { _ => .None })
+    buk.secret(k, mut v, "secret", buk.Secret { name: "Secret", text: "x" }, { _ => .Nothing })
+    v.end(move g)
+}
+
+test "the widgets speak the words of the app's texts" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = Studio.show(500.0, 900.0, true, false, spoken_page)?
+        for words in ["4 chosen", "Clear", "Many: {}, Welsh and 2 more", "Empty: None", "Unset: Not set", "Waiting: Press the keys", "Set: Ctrl"] { assert x.there(words) }
+        x.k.texts = buk.Texts {
+            chosen: "Choisis : {}", clear: "Vider", list_separator: "; "
+            // Another order than in English.
+            and_more: "{} autres avec {names}", none: "Rien", none_chosen: "Aucun choisi", nothing_found: "Introuvable", not_set: "Libre"
+            press_keys: "Appuyez", show: "Montrer", hide: "Cacher"
+        }
+        x.changed()
+        for words in ["Choisis : 4", "Vider", "Many: 2 autres avec {}; Welsh", "Empty: Rien", "Unset: Libre", "Waiting: Appuyez"] { assert x.there(words) }
+        x.click_on("Montrer")
+        assert x.there("Cacher")
+        // The search of the list, which finds no such name.
+        x.click(200.0, 20.0)
+        x.typed("q")
+        assert x.there("Introuvable")
+        let _ = x.s.flags.insert("none", true)
+        x.changed()
+        assert x.there("Aucun choisi")
+        x.close()
+    }
+}

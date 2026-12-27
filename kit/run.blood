@@ -118,6 +118,7 @@ fn answer<S, M: std.Clone + std.Storable>(
     update: |mut S, mut buk.Kit<M>, move M, mut ui.Cmds<buk.Msg<M>>| -> () from { update },
 ) {
     let asked: Option<buk.Event> = .None
+    if msg is .Kit(.ToastPressed) { k.lost = true }
     let msg: buk.Msg<M> = if msg is .Kit(.ToastPressed) {
         if k.toasts.pressed() is .Some(m) { buk.Msg.App(move m) } else { buk.Msg.Kit(.Nothing) }
     } else { move msg }
@@ -326,6 +327,23 @@ pub fn Kit.settle<M: std.Clone + std.Storable>(mut k: buk.Kit<M>, mut w: ui.Scen
         changed = true
     }
     if k.led(mut w) { changed = true }
+    if w.focused().is_none() && !k.focus.is_none() {
+        // A control that was turned off under the focus: Tab goes on from there.
+        let off = true
+        let stops = k.stops_of(w)
+        for i in 0..stops.len() { if w.slab.v.decl.id[stops[i]] == k.focus { off = false } }
+        k.was = if off && w.rect_of(k.focus) is .Some(_) { k.focus } else { ui.NO_KEY }
+        if off && k.was.is_none() { k.lost = true }
+    }
+    if k.lost && k.dialogs.len() == 0 && k.open is .None {
+        // What had the focus is gone: the screen has it again, where it began.
+        k.lost = false
+        let first = if k.begin.is_none() { ui.NO_KEY } else { k.stop_after(w, k.begin) }
+        if !first.is_none() {
+            k.focus_to(mut w, first)
+            changed = true
+        }
+    }
     if w.eph.pointer_focus && k.by_key {
         k.by_key = false
         changed = true
@@ -417,7 +435,30 @@ priv fn Kit.mind_text<M>(mut k: buk.Kit<M>, w: ui.Scene<buk.Msg<M>>) -> bool {
 
 /// The control Tab goes to: a row of chips or cards is one stop, so its other items are passed.
 fn Kit.next_stop<M>(k: buk.Kit<M>, mut w: ui.Scene<buk.Msg<M>>, back: bool) -> ui.Id {
-    // The order of the engine knows only what is in view, so the kit goes through all that was declared.
+    let stops = k.stops_of(w)
+    if stops.len() == 0 { return w.eph.focus }
+    // With the focus on nothing, the screen has it: it goes on from there, past the bar.
+    let from = node_of(w, if !w.eph.focus.is_none() || k.dialogs.len() > 0 { w.eph.focus } else if k.was.is_none() { k.screen } else { k.was })
+    let at = if from == w.slab.v.decl.id[0..].len { if back { 0 } else { stops.len() - 1 } } else {
+        let n = 0u64
+        while n < stops.len() && (if back { stops[n] < from } else { stops[n] <= from }) { n += 1 }
+        if back { n } else { n + stops.len() - 1 }
+    }
+    let to = if back { (at + stops.len() - 1) % stops.len() } else { (at + 1) % stops.len() }
+    w.slab.v.decl.id[stops[to]]
+}
+
+/// Where in the declaration this is; past the end when it is not there.
+fn node_of<M>(w: ui.Scene<buk.Msg<M>>, id: ui.Id) -> u64 {
+    let ids = w.slab.v.decl.id[0..]
+    let i = 0u64
+    while i < ids.len && ids[i] != id { i += 1 }
+    i
+}
+
+/// Every Tab stop there is, by its place in the declaration: in the topmost layer that covers the window. The order of the
+/// engine knows only what is in view.
+fn Kit.stops_of<M>(k: buk.Kit<M>, w: ui.Scene<buk.Msg<M>>) -> Vec<u64> {
     let from: u64 = 0
     let end = w.slab.v.decl.len()
     for i in 0..w.slab.v.decl.len() {
@@ -434,30 +475,16 @@ fn Kit.next_stop<M>(k: buk.Kit<M>, mut w: ui.Scene<buk.Msg<M>>, back: bool) -> u
         acts.push(i)
     }
     acts.sort()
-    let first = ui.NO_KEY
-    let last = ui.NO_KEY
-    let before = ui.NO_KEY
-    let after = ui.NO_KEY
-    let seen = false
+    let out = Vec.new<u64>()
     for i in 0..acts.len() {
         if i > 0 { if acts[i] == acts[i - 1] { continue } }
-        let id = w.slab.v.decl.id[acts[i]]
-        if id == w.eph.focus {
-            seen = true
-            continue
-        }
         if ui.engine.is_modal_backdrop(w.slab.v.decl, acts[i]) { continue }
+        let id = w.slab.v.decl.id[acts[i]]
         let skip = k.notes.with { mut m => if m.get_view(id) is .Some(n) { n.skip } else { false } }
-        if skip { continue }
-        if first.is_none() { first = id }
-        if !seen { before = id } else if after.is_none() { after = id }
-        last = id
+        if !skip || id == w.eph.focus { out.push(acts[i]) }
     }
-    if first.is_none() { return w.eph.focus }
-    if !seen { return if back { last } else { first } }
-    if back { if before.is_none() { last } else { before } } else if after.is_none() { first } else { after }
+    out
 }
-
 /// A tooltip shows once the pointer has rested on a control, where the pointer is, and goes when it leaves.
 priv fn Kit.mind_tip<M>(mut k: buk.Kit<M>, w: ui.Scene<buk.Msg<M>>) -> bool {
     let over = w.hovered()

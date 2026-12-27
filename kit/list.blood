@@ -201,10 +201,7 @@ fn row_close<M>(mut v: ui.View<buk.Msg<M>>, l: buk.List, move outer: ui.Group, m
     if l.has_menu {
         let id = v.last_id()
         v.on_input { move e =>
-            match e.kind {
-                .Up { button } => if button is .Right { .Send(.Kit(.Context { id, x: e.x, y: e.y })) } else { .Pass }
-                _ => .Pass
-            }
+            right_asks(e, id)
         }
     }
 }

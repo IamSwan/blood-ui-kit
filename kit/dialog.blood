@@ -118,7 +118,8 @@ fn Kit.mind_dialogs<M>(mut k: buk.Kit<M>, mut w: ui.Scene<buk.Msg<M>>) -> bool {
     for i in 0..now.len() {
         let a = now[i]
         if k.dialog_up(a.id) || w.rect_of(a.id) is .None { continue }
-        a.back = if k.open is .Some(o) { o.id } else { w.focused() }
+        // The layer of the dialog has taken the focus away already.
+        a.back = if k.open is .Some(o) { o.id } else if w.focused().is_none() { k.focus } else { w.focused() }
         k.open = .None
         k.dialogs.push(a)
         k.tip = .None
