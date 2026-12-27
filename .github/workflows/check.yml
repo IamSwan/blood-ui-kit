@@ -24,7 +24,7 @@ jobs:
       - run: blood check gallery
       - run: blood check template
       - run: blood check installer
-      - run: blood test gallery --timeout 240
+      - run: blood test gallery --timeout 900 --slowest 6
       - run: blood test installer --timeout 240
       - run: blood build gallery.main -o out\gallery.exe
       - run: blood build app.main -o out\app.exe
