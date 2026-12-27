@@ -18,6 +18,12 @@ struct Entry {
     /// The height of a box of one line.
     high: f32 = 40.0
     ground: ui.Color = ui.Color.clear()
+    cut: buk.Cut = .Text
+    radius: f32 = buk.RADIUS_CARD
+    /// The text stands in the middle.
+    centre: bool = false
+    /// Down leads here, from a text of one line.
+    below: ui.Id = ui.NO_KEY
 }
 
 /// What came of an input.
@@ -54,7 +60,7 @@ fn entry<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, b: buk.Entry) -
 priv fn entry_with<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, id: ui.Id, b: buk.Entry, mut e: buk.Typed) -> Option<buk.Said> {
     let t = k.t
     let m = b.manner
-    let font = buk.font(.Text, buk.TEXT_BODY)
+    let font = buk.font(b.cut, buk.TEXT_BODY)
     let here = k.focus == id && b.enabled
     // Text an input method works on stands in the text already, but only for the eye.
     let marked = here && e.marked != ""
@@ -78,15 +84,16 @@ priv fn entry_with<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, id: u
         let at = reach(mut v, text, font, m.masked, 0, caret)
         std.num.max(0.0, std.num.min(wide + 2.0 - room, at + 2.0 - room))
     }
+    if b.centre { along = std.num.min(along, std.num.min(0.0, 0.0 - std.f32.floor((room - reach(mut v, text, font, m.masked, 0, text.len)) / 2.0))) }
     let top: f32 = if m.lines { 0.0 - e.down } else { std.f32.floor((view - row) / 2.0) }
 
-    let style = v.style(ui.Style { bg: .Some(b.ground), radius: buk.RADIUS_CARD })
+    let style = v.style(ui.Style { bg: .Some(b.ground), radius: b.radius })
     let g = v.open_stack(key, ui.Box { h: .Fixed { pt: h }, style, pad: b.pad })
     // A screen reader hears that a secret is there, not how long it is.
     let said = if !b.secret { e.text.clone() } else if e.text == "" { "" } else { "$DOT$DOT$DOT$DOT$DOT$DOT$DOT$DOT" }
     text_mark(mut v, b.name, said, m.lines, m.read_only || !b.enabled)
     if m.read_only { if k.ringed(id) { ring(k, mut v, id, buk.RADIUS_CONTROL, 6.0, t.ink) } }
-    else if k.focus == id { ring_on(k, mut v, buk.RADIUS_CARD, 0.0, t.ink) }
+    else if k.focus == id { ring_on(k, mut v, b.radius, 0.0, t.ink) }
     let clip = v.style(ui.Style { clip_children: true })
     let inner = v.open_stack("text", ui.Box { h: .Fill, style: clip })
     if text == "" && b.hint != "" {
@@ -209,6 +216,10 @@ priv fn entry_with<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, id: u
                 }
                 .Escape => {
                     if b.empties && e.text != "" { e.change(0, e.text.len, "", .Nothing, now) } else { done = false }
+                }
+                .Down if !b.below.is_none() => {
+                    answered(mut v, .Kit(.Focus { id: b.below }))
+                    return .None
                 }
                 .Home | .End | .Up | .Down | .PageUp | .PageDown => {
                     done = go(mut v, mut e, m, text, font, lines, pressed, ev.mods, view, row)
@@ -407,7 +418,7 @@ priv fn field_said<M: std.Clone>(mut v: ui.View<buk.Msg<M>>, move said: Option<b
 }
 
 /// Filters while typing. Escape empties it first, then it is the screen's.
-pub struct Search { text: str = "", hint: str = "", on: buk.Ground = .Page, wide: bool = false }
+pub struct Search { text: str = "", hint: str = "", on: buk.Ground = .Page, wide: bool = false, below: ui.Id = ui.NO_KEY }
 
 @inline
 pub fn search<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, s: buk.Search, edited: |str| -> M) {
@@ -420,7 +431,7 @@ fn search_draw<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, s: buk.Se
     let w: ui.Sizing = if s.wide { .Fill } else { .Fixed { pt: if k.t.narrow { 150.0 } else { 200.0 } } }
     let g = v.open_stack(key, ui.Box { w, h: .Fixed { pt: 40.0 } })
     let said = entry(k, mut v, "box", buk.Entry {
-        text: s.text.clone(), name: hint.clone(), hint, empties: true, ground: ground_of(k.t, s.on)
+        text: s.text.clone(), name: hint.clone(), hint, empties: true, below: s.below, ground: ground_of(k.t, s.on)
         pad: ui.Insets { left: 38.0, top: 0.0, right: 12.0, bottom: 0.0 }
     })
     v.row("mark", ui.Box { w: .Fixed { pt: 30.0 }, h: .Fill, align: .Center, pad: ui.Insets { left: 12.0, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>

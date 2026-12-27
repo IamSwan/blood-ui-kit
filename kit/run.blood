@@ -59,6 +59,29 @@ priv fn Kit.take<M>(mut k: buk.Kit<M>, w: ui.Scene<buk.Msg<M>>, e: buk.Event) {
             k.open = .Some(buk.Open { id, at: ui.Rect { x, y, w: 0.0, h: 0.0 }, apart: 0.0 })
         }
         .Shut => k.shut()
+        .To { id } => { k.wants = .Some(id) }
+        .PickAt { id, at } => {
+            let s = k.sorted_take(id)
+            s.at = at
+            k.sorted_put(id, move s)
+        }
+        .PickTo { id, list, at } => {
+            let s = k.sorted_take(id)
+            s.at = at
+            k.sorted_put(id, move s)
+            k.by_key = true
+            k.row_to(list.child("content"), at.to_f32() * PICK_ROW, PICK_ROW, 0.0)
+        }
+        .DyeGone { id, at } => {
+            let d = k.dye_take(id)
+            d.open = -1
+            d.short = false
+            d.at = std.num.max(0i64, at.to_i64())
+            d.tell.push(.Removed { i: at })
+            k.dye_put(id, move d)
+            k.shut()
+        }
+        .PickAll { id } => { let _ = k.sorted_take(id) }
         .Row { list, area, top, high, over } => {
             k.by_key = true
             k.wants = .Some(list)
@@ -135,19 +158,34 @@ pub fn feed<S, M: std.Clone + std.Storable>(
         }
     }
     k.settle(mut w)
+    k.tell_late(mut s, mut w, update)
+}
+
+/// Gives the app the messages that came of no input.
+@inline
+fn Kit.tell_late<S, M: std.Clone + std.Storable>(
+    mut k: buk.Kit<M>, mut s: S, mut w: ui.Scene<buk.Msg<M>>, update: |mut S, mut buk.Kit<M>, move M, mut ui.Cmds<buk.Msg<M>>| -> () from { update },
+) {
+    loop {
+        let all = k.late.with { mut l => std.mem.replace(mut l, Vec.new<M>()) }
+        if all.len() == 0 { break }
+        for i in 0..all.len() { answer(mut s, mut k, mut w, .App(all[i].clone()), update) }
+        w.invalidate()
+    }
 }
 
 /// Draws one frame of a headless window.
 @inline
 pub fn picture<S, M: std.Clone + std.Storable>(
     s: S,
-    k: buk.Kit<M>,
+    mut k: buk.Kit<M>,
     mut w: ui.Scene<buk.Msg<M>>,
     mut sh: ui.Window,
     draw: |S, buk.Kit<M>, mut ui.View<buk.Msg<M>>| -> () from { draw },
 ) needs { ui.WindowHost } {
     let kind = w.step_host_with(s, mut sh) { s, mut v => whole(s, k, mut v, draw) }
     let _ = sh.present_offscreen(mut w, kind, false)
+    k.mind_shades(mut sh, mut w)
 }
 
 /// Runs a window until it closes.
@@ -193,6 +231,8 @@ pub fn Kit.run<S, M: std.Clone + std.Storable>(
         ui.dispatch_commit(mut w, move sink)
         k.mind_window(mut sh, mut w)
         k.settle(mut w)
+        k.tell_late(mut s, mut w, update)
+        k.mind_shades(mut sh, mut w)
         let copied = k.clip.with { mut c => std.mem.replace(mut c, .None) }
         if copied is .Some(text) {
             let _ = ui.engine.host_clipboard_write(sh.core.host_handle(), text)
@@ -226,6 +266,8 @@ priv fn Kit.mind_input<M>(mut k: buk.Kit<M>, mut sh: ui.Window, w: ui.Scene<buk.
 
 /// How long the loop may sleep, in milliseconds.
 priv fn Kit.patience<M>(k: buk.Kit<M>, w: ui.Scene<buk.Msg<M>>) -> u64 {
+    let more = k.late.with { mut l => l.len() > 0 }
+    if more { return 0 }
     if w.wants_frame_now() { return 16 }
     let due: u64 = w.now_ns + 1000000000
     if w.next_deadline_ns() is .Some(t) { due = std.num.min(due, t) }
@@ -237,13 +279,16 @@ priv fn Kit.patience<M>(k: buk.Kit<M>, w: ui.Scene<buk.Msg<M>>) -> u64 {
 
 /// After input: moves the focus where the kit or the app wants it, and minds the tooltip.
 pub fn Kit.settle<M: std.Clone + std.Storable>(mut k: buk.Kit<M>, mut w: ui.Scene<buk.Msg<M>>) {
-    let changed = k.mind_open(w)
+    let changed = k.mind_screen(w)
+    if k.mind_dyes(w) { changed = true }
+    if k.mind_open(w) { changed = true }
     if k.menu_wish is .Some((id, wait)) {
         k.menu_wish = .None
         if wait > 0 { k.menu_wish = .Some((id, wait - 1)) }
         else if w.rect_of(id) is .Some(at) { k.open = .Some(buk.Open { id, at, apart: 6.0 }) }
         changed = true
     }
+    k.mind_picks(w)
     if k.mind_dialogs(mut w) { changed = true }
     if k.mind_toast(w.now_ns) { changed = true }
     if k.tab is .Some(back) {

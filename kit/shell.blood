@@ -1,0 +1,344 @@
+/// What the screens of an app are built from: the head, the stage with its column and its dock, the page.
+namespace buk
+
+/// A screen: what stands under the bar and the notices.
+pub struct Screen<M> {
+    /// Escape that nothing on the screen used: out of what is open, or to the parent of the screen.
+    escape: Option<M> = .None
+    /// Ctrl+S, also while a text has the focus.
+    save: Option<M> = .None
+    /// It fades in. A stage does not: a picture that flashes is worse than one that is there.
+    fades: bool = true
+}
+
+/// One screen, a column of what `body` declares. `key` is its name: with another one the screen is a new one, which
+/// takes the focus (`Kit.start_here`), closes what is open and fades in.
+@inline
+pub fn screen<M: std.Clone>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, s: buk.Screen<M>, body: |mut ui.View<buk.Msg<M>>| -> ()) {
+    let (g, inner) = screen_open(k, mut v, key, s)
+    body(mut v)
+    v.end(move inner)
+    screen_close(k, mut v, s)
+    v.end(move g)
+}
+
+fn screen_open<M: std.Clone>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, s: buk.Screen<M>) -> (ui.Group, ui.Group) {
+    let g = v.open_stack(key, ui.Box { h: .Fill })
+    let id = v.last_id()
+    k.screen_now.with { mut n => n = id }
+    if s.escape is .Some(m) { v.key(.Escape, ui.Mods {}, .App(m.clone())) }
+    if s.save is .Some(m) { v.key(.Char { ch: 0x73 }, ui.Mods { ctrl: true }, .App(m.clone())) }
+    let inner = v.open_col("in", ui.Box { h: .Fill })
+    (move g, move inner)
+}
+
+fn screen_close<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, s: buk.Screen<M>) {
+    // A sheet of the colour of the page fades: that costs nothing, however much stands under it.
+    let here = k.screen == v.scope_id()
+    let there = v.spring("curtain", if here || !s.fades { 1.0 } else { 0.0 }, buk.NORMAL)
+    if s.fades && there < 0.99 {
+        let style = v.style(ui.Style { overlay: true, blocks_input: false, bg: .Some(k.t.page.with_alpha(1.0 - k.t.dim(there))) })
+        v.rect("curtain", ui.Box { h: .Fill, style })
+        v.decorative()
+    }
+}
+
+/// The focus goes to the control or the group declared last when the screen has just come, and when the control that
+/// had it is gone.
+pub fn Kit.start_here<M>(k: buk.Kit<M>, v: ui.View<buk.Msg<M>>) { k.start.with { mut s => s = v.last_id() } }
+
+/// The top of a screen: its name with a line under it at the left, the actions at the right.
+pub struct Head<M> {
+    title: str = ""
+    /// A page without a dock has a little more room.
+    page: bool = false
+    /// A button before the title: out of what is open on the screen, else to its parent.
+    back: Option<M> = .None
+    /// "": "Back".
+    back_tip: str = ""
+    sub: str = ""
+    /// Before the line, when it is a state: trouble, "Not saved".
+    sub_icon: buk.Icon = .None
+    /// Trouble is in `ink`.
+    sub_strong: bool = false
+    /// The line leads somewhere ("Picture 3 of 12"), and the end of it that is kept whole when it is cut.
+    leads: Option<M> = .None
+    sub_rest: str = ""
+    /// The one thing to do about what the line says, a small button after it: "Try again".
+    action: Option<(str, M)> = .None
+    /// Room above the line, for an `action` that stands too close under the title: 6 at most, 2 on a stage.
+    sub_gap: f32 = 0.0
+}
+
+/// `actions` declares the buttons at the right.
+@inline
+pub fn head<M: std.Clone>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, h: buk.Head<M>, actions: |mut ui.View<buk.Msg<M>>| -> ()) {
+    let g = head_open(k, mut v, h)
+    let words = v.open_col("words", ui.Box {})
+    v.row("title", ui.Box { h: .Fixed { pt: title_high(k.t) }, align: .Start }) { mut v => h1(k, mut v, "text", h.title) }
+    head_line(k, mut v, h)
+    v.end(move words)
+    let own = head_actions(mut v)
+    actions(mut v)
+    v.end(move own)
+    v.end(move g)
+}
+
+/// The same with a menu under the title: `picked` gives the message for a row of it.
+@inline
+pub fn head_menu<M: std.Clone + std.Storable>(
+    k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, h: buk.Head<M>, move m: buk.Menu, picked: |i64| -> M, actions: |mut ui.View<buk.Msg<M>>| -> (),
+) {
+    let g = head_open(k, mut v, h)
+    let words = v.open_col("words", ui.Box {})
+    let id = title_button(k, mut v, h.title)
+    if k.is_open(id) {
+        let sends = Vec.new<M>()
+        for i in 0..m.rows.len() { sends.push(picked(i.to_i64())) }
+        if m.name == "" { m.name = h.title.clone() }
+        k.hold(buk.Held { owner: id, inside: .Menu { m: move m, sends: move sends } })
+    }
+    head_line(k, mut v, h)
+    v.end(move words)
+    let own = head_actions(mut v)
+    actions(mut v)
+    v.end(move own)
+    v.end(move g)
+}
+
+fn title_high(t: buk.Tokens) -> f32 { std.f32.floor(t.text_h1 * 1.12 + 0.5) }
+
+fn head_open<M: std.Clone>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, h: buk.Head<M>) -> ui.Group {
+    let t = k.t
+    let pad = ui.Insets { left: t.gutter, top: 6.0, right: t.gutter, bottom: 0.0 }
+    let g = v.open_row("head", ui.Box { h: .Fixed { pt: if h.page { t.head_page } else { t.head } }, gap: 12.0, align: .Start, pad })
+    if h.back is .Some(m) {
+        // Its icon, not its fill, stands on the gutter.
+        let tip = if h.back_tip == "" { k.texts.back.clone() } else { h.back_tip.clone() }
+        v.col("back", ui.Box { w: .Fixed { pt: 30.0 }, h: .Fixed { pt: 44.0 }, pad: ui.Insets { left: 0.0, top: 4.0, right: 0.0, bottom: 0.0 } }) { mut v => back_button(k, mut v, tip, m.clone()) }
+    }
+    g
+}
+
+/// 40 points wide in a place of 30, 10 points further left.
+priv fn back_button<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, tip: str, move m: M) {
+    v.row("place", ui.Box { w: .Fixed { pt: 20.0 }, h: .Fixed { pt: 40.0 }, justify: .Center }) { mut v =>
+        button(k, mut v, "button", buk.Button { icon: .Left, tip: tip.clone(), kind: .Quiet }, move m)
+    }
+}
+
+fn head_actions<M>(mut v: ui.View<buk.Msg<M>>) -> ui.Group {
+    v.open_row("actions", ui.Box { w: .Hug, h: .Fixed { pt: 45.0 }, gap: buk.GAP, align: .Center, pad: ui.Insets { left: 12.0, top: 5.0, right: 0.0, bottom: 0.0 } })
+}
+
+priv fn title_button<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, text: str) -> ui.Id {
+    let t = k.t
+    let wide = std.f32.ceil(v.measure_text(text, buk.font(.H1, t.text_h1)))
+    let place = v.open_row("title", ui.Box { h: .Fixed { pt: title_high(t) } })
+    let id = v.scope_id().child("button")
+    let room = k.size_of(v.scope_id(), ui.Size { w: k.size.w - 2.0 * t.gutter - 100.0, h: 0.0 }).w
+    let w = std.num.min(room, wide + 30.0)
+    let lit = lit(mut v, "button", true, k.is_open(id))
+    let ways = buk.Ways { tip: if wide > w - 30.0 + 0.5 { text.clone() } else { "" }, meant: k.is_open(id) }
+    let box = ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: title_high(t) }, align: .Center, gap: 8.0 }
+    control_sends(k, mut v, "button", text, box, ways, .Kit(.Open { id })) { mut v =>
+        v.row("words", ui.Box { w: .Fixed { pt: w - 30.0 } }) { mut v => words_cut(mut v, "text", text, .H1, t.text_h1, t.ink) }
+        v.col("chevron", ui.Box { w: .Hug, pad: ui.Insets { left: 0.0, top: 8.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+            icon(mut v, "icon", .ChevronDown, 22.0, t.soft.mix_srgb(t.ink, lit))
+        }
+    }
+    if k.is_open(id) { v.describe(ui.EXPANDED, "") }
+    v.end(move place)
+    id
+}
+
+fn head_line<M: std.Clone>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, h: buk.Head<M>) {
+    if h.sub == "" && h.action is .None { return }
+    let t = k.t
+    let ink = if h.sub_strong { t.ink } else { t.soft }
+    let lone = h.leads is .None && h.action is .None
+    v.row("sub", ui.Box { h: .Fixed { pt: 24.0 + h.sub_gap }, gap: 5.0, align: .Center, pad: ui.Insets { left: 0.0, top: h.sub_gap, right: 0.0, bottom: 0.0 } }) { mut v =>
+        icon(mut v, "icon", h.sub_icon, 15.0, ink)
+        if h.leads is .Some(m) { sub_button(k, mut v, h.sub, h.sub_rest, m.clone()) }
+        else {
+            let s = v.style(ui.Style { color: .Some(ink), font: buk.font(.Text, buk.TEXT_SUB) })
+            let wide = std.f32.ceil(v.measure_text(h.sub, buk.font(.Text, buk.TEXT_SUB)))
+            v.row("words", ui.Box { max_w: if lone { 0.0 } else { wide } }) { mut v => v.text_box("text", h.sub, .Fill, .Fixed { pt: line(buk.TEXT_SUB) }, s) }
+            v.describe_live_polite()
+        }
+        if h.action is .Some((text, m)) {
+            // Higher than the line, which keeps its place.
+            v.row("action", ui.Box { w: .Hug, h: .Fixed { pt: 24.0 }, align: .Center, pad: ui.Insets { left: 7.0, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                button(k, mut v, "button", buk.Button { text: text.clone(), small: true }, m.clone())
+            }
+        }
+    }
+}
+
+/// The line when it leads somewhere.
+priv fn sub_button<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, text: str, rest: str, move m: M) {
+    let t = k.t
+    let font = buk.font(.Text, buk.TEXT_SUB)
+    let words_w = std.f32.ceil(v.measure_text(text, font))
+    let rest_w = std.f32.ceil(v.measure_text(rest, font))
+    let room = std.num.max(rest_w + 40.0, k.size_of(v.scope_id(), ui.Size { w: k.size.w / 2.0, h: 24.0 }).w - 40.0)
+    let w = std.num.min(room, words_w + rest_w + 20.0)
+    let first = std.num.min(words_w, w - rest_w - 20.0)
+    let ink = t.soft.mix_srgb(t.ink, lit(mut v, "leads", true, false))
+    let name = "$text$rest"
+    let ways = buk.Ways { tip: if words_w > first + 0.5 { name.clone() } else { "" }, radius: 6.0, ring_offset: 1.0 }
+    control(k, mut v, "leads", name, ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: 24.0 }, align: .Center }, ways, move m) { mut v =>
+        v.row("first", ui.Box { w: .Fixed { pt: first } }) { mut v => words_cut(mut v, "text", text, .Text, buk.TEXT_SUB, ink) }
+        if rest != "" { words(mut v, "rest", rest, .Text, buk.TEXT_SUB, ink) }
+        v.spacer("space", .Fixed { pt: 5.0 }, .Fixed { pt: 1.0 })
+        icon(mut v, "icon", .ChevronRight, 15.0, ink)
+    }
+}
+
+/// The free area of a screen about one thing, between its head and its dock. `body` declares the thing itself (`h: .Fill`)
+/// and, when `sided`, a `side` after it.
+@inline
+pub fn stage<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, sided: bool, body: |mut ui.View<buk.Msg<M>>| -> ()) {
+    let g = stage_open(k, mut v, sided)
+    body(mut v)
+    v.end(move g)
+}
+
+fn stage_open<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, sided: bool) -> ui.Group {
+    let t = k.t
+    // The focus rings of the column need 6 points at its left, and its bar stands in the gutter.
+    let pad = ui.Insets { left: t.gutter, top: 0.0, right: if sided { t.gutter - 16.0 } else { t.gutter }, bottom: 0.0 }
+    v.open_row("stage", ui.Box { h: .Fill, gap: if sided { t.side_gap - 6.0 } else { 0.0 }, pad })
+}
+
+/// The column of settings beside a stage: `side_group`s, one under the other. It scrolls when they are higher.
+@inline
+pub fn side<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, body: |mut ui.View<buk.Msg<M>>| -> ()) {
+    let g = v.open_col("side", ui.Box { w: .Fixed { pt: k.t.side + 22.0 }, h: .Fill, pad: ui.Insets { left: 0.0, top: 12.0, right: 0.0, bottom: k.t.dock_pad } })
+    scroll(k, mut v, "rows", buk.Scroll { above: 40.0, gap: if k.t.low { 14.0 } else { 30.0 }, pad: ui.Insets { left: 6.0, top: 0.0, right: 16.0, bottom: 0.0 } }) { mut v => body(mut v) }
+    v.end(move g)
+}
+
+/// Settings with one name beside a stage, in rows of 36 points. With `switched` the name has a switch: whether it is on,
+/// and the message to turn it. The app disables the rows while it is off.
+@inline
+pub fn side_group<M: std.Clone>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, title: str, switched: Option<(bool, M)>, body: |mut ui.View<buk.Msg<M>>| -> ()) {
+    let g = v.open_col(key, ui.Box {})
+    let top = v.open_row("title", ui.Box { h: .Fixed { pt: 32.0 }, gap: 14.0, align: .Center })
+    words_cut(mut v, "text", title, .H3, buk.TEXT_H3, k.t.ink)
+    v.describe_heading()
+    side_switch(k, mut v, title, switched)
+    v.end(move top)
+    body(mut v)
+    v.end(move g)
+}
+
+fn side_switch<M: std.Clone>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, title: str, switched: Option<(bool, M)>) {
+    if switched is .Some((on, m)) { switch_draw(k, mut v, "switch", buk.Switch { name: title.clone(), checked: on }, m.clone()) }
+}
+
+/// The bottom of a stage screen, the only part that differs between those of an app.
+@derive(Copy)
+pub struct Dock {
+    /// The surface of settings; without it the dock is the page.
+    sheet: bool = false
+    /// No padding, for a strip from edge to edge.
+    bare: bool = false
+}
+
+@inline
+pub fn dock<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, d: buk.Dock, body: |mut ui.View<buk.Msg<M>>| -> ()) {
+    let g = dock_open(k, mut v, d)
+    body(mut v)
+    v.end(move g)
+}
+
+fn dock_open<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, d: buk.Dock) -> ui.Group {
+    k.docked.with { mut x => x = true }
+    let t = k.t
+    // It rises when the screen opens.
+    let now = k.screen_now.with { mut n => n }
+    let up = v.spring("dock-up", if k.screen == now { 1.0 } else { 0.0 }, buk.SLOW)
+    let under = 16.0 * (1.0 - up)
+    let pad = if d.bare { ui.Insets { left: 0.0, top: under, right: 0.0, bottom: 0.0 } } else { ui.Insets { left: t.gutter, top: t.dock_pad + under, right: t.gutter, bottom: std.num.max(0.0, t.dock_pad - under) } }
+    let style = v.style(ui.Style { bg: if d.sheet { .Some(t.sheet) } else { .None } })
+    v.open_col("dock", ui.Box { h: .Fixed { pt: t.dock }, style, pad })
+}
+
+/// The width between the gutters.
+pub fn Kit.page_width<M>(k: buk.Kit<M>) -> f32 { k.size.w - 2.0 * k.t.gutter }
+
+/// Chips and switches between the head and the content of a page.
+@inline
+pub fn filter_row<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, body: |mut ui.View<buk.Msg<M>>| -> ()) {
+    let g = v.open_row("filter", ui.Box { h: .Fixed { pt: 48.0 }, gap: buk.GAP, align: .Center, pad: ui.Insets { left: k.t.gutter, top: 0.0, right: k.t.gutter, bottom: 16.0 } })
+    body(mut v)
+    v.end(move g)
+}
+
+/// How the content of a page scrolls.
+@derive(Copy)
+pub struct Page {
+    /// What stays in view above a control that Tab leads to: 40 for the title of a group.
+    above: f32 = 8.0
+    gap: f32 = 0.0
+    /// The place the user scrolled to is kept for the next visit.
+    keep: bool = false
+    /// Lists of settings are at most this wide, at the left; 0: as wide as there is room.
+    most: f32 = 0.0
+}
+
+/// The scrolling content of a page, on the gutters.
+@inline
+pub fn page_body<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, p: buk.Page, body: |mut ui.View<buk.Msg<M>>| -> ()) {
+    let right = if p.most > 0.0 { std.num.max(k.t.gutter, k.size.w - k.t.gutter - p.most) } else { k.t.gutter }
+    // The ring of a chosen card is 5 points off it.
+    scroll(k, mut v, key, buk.Scroll { above: p.above, gap: p.gap, keep: p.keep, pad: ui.Insets { left: k.t.gutter, top: 5.0, right, bottom: 32.0 } }) { mut v => body(mut v) }
+}
+
+/// Two columns of a page beside each other, on a narrow window one under the other. Each closure gets its width.
+@inline
+pub fn columns<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, left: |f32, mut ui.View<buk.Msg<M>>| -> (), right: |f32, mut ui.View<buk.Msg<M>>| -> ()) {
+    let (l, r) = k.column_widths()
+    let two = !k.t.narrow
+    let g = if two { v.open_row(key, ui.Box { gap: 64.0 }) } else { v.open_col(key, ui.Box { gap: 20.0 }) }
+    let a = v.open_col("left", ui.Box { w: .Fixed { pt: l } })
+    left(l, mut v)
+    v.end(move a)
+    let b = v.open_col("right", ui.Box { w: .Fixed { pt: r } })
+    right(r, mut v)
+    v.end(move b)
+    v.end(move g)
+}
+
+pub fn Kit.column_widths<M>(k: buk.Kit<M>) -> (f32, f32) {
+    let all = k.page_width()
+    if k.t.narrow { return (all, all) }
+    let most = std.num.min(1120.0, all)
+    let left = std.f32.floor((most - 64.0) * 0.57 + 0.5)
+    (left, most - left - 64.0)
+}
+
+/// Lines above every screen: an update is out, the app has to start again. Declare them between the bar and the screen.
+pub fn notices<M: std.Clone>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, all: [buk.Band<M>]) {
+    if all.len == 0 { return }
+    v.col("notices", ui.Box { pad: ui.Insets.xy(k.t.gutter, 0.0) }) { mut v =>
+        for i in 0..all.len {
+            band(k, mut v, "n$i", all[i])
+            v.spacer("s$i", .Fixed { pt: 1.0 }, .Fixed { pt: 8.0 })
+        }
+    }
+}
+/// After a frame: a new screen closes what is open and takes the focus.
+fn Kit.mind_screen<M>(mut k: buk.Kit<M>, w: ui.Scene<buk.Msg<M>>) -> bool {
+    let now = k.screen_now.with { mut n => n }
+    let start = k.start.with { mut s => std.mem.replace(mut s, ui.NO_KEY) }
+    if now == k.screen { return false }
+    k.screen = now
+    k.open = .None
+    k.row = -1
+    k.menu_wish = .None
+    k.called = .None
+    k.wants = if start.is_none() || w.rect_of(start) is .None { .None } else { .Some(start) }
+    true
+}

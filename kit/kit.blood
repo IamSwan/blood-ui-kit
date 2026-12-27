@@ -25,6 +25,15 @@ pub enum Event {
     MenuKey { id: ui.Id }
     RowMenu { id: ui.Id, area: ui.Id, top: f32, high: f32 }
     Shut
+    /// The focus goes to this control, not by a key.
+    To { id: ui.Id }
+    /// Another row of a pick list is the current one: by a click, or by a key, which brings it into view.
+    PickAt { id: ui.Id, at: i64 }
+    PickTo { id: ui.Id, list: ui.Id, at: i64 }
+    /// The colour of a swatch goes: its editor closes and the focus stays on the row.
+    DyeGone { id: ui.Id, at: u64 }
+    /// Its search is empty again.
+    PickAll { id: ui.Id }
     /// The focus goes to a list, and a row of it into view: what scrolls, where the row begins, how high it is, and how
     /// much above it shall be seen with it.
     Row { list: ui.Id, area: ui.Id, top: f32, high: f32, over: f32 }
@@ -111,6 +120,10 @@ pub linear struct Kit<M> {
     /// The dialogs on show, the newest last, and those `draw` has told of since.
     dialogs: Vec<buk.Asked> = []
     asked_now: std.sync.Mutex<Vec<buk.Asked>>
+    /// The screen on show, the one `draw` declared last, and where the focus goes on a new one.
+    screen: ui.Id = ui.NO_KEY
+    screen_now: std.sync.Mutex<ui.Id>
+    start: std.sync.Mutex<ui.Id>
     toasts: buk.Toasts<M>
     toast_open: bool = false
     /// Where a message stands when not at the bottom in the middle: above what the app has there, and beside a sidebar.
@@ -138,6 +151,18 @@ pub linear struct Kit<M> {
     menu_wish: Option<(ui.Id, u8)> = .None
     /// The list the focus is in: that takes it when the row with it goes.
     home: ui.Id = ui.NO_KEY
+    /// What each pick list shows.
+    sorted: std.sync.Mutex<Map<ui.Id, buk.Sorted>>
+    /// The fields of colours, what `draw` wants to open or close, and the pictures in their editor.
+    dyes: std.sync.Mutex<Map<ui.Id, buk.Dye>>
+    open_wish: std.sync.Mutex<Option<buk.Open>>
+    close_wish: std.sync.Mutex<ui.Id>
+    hue_wish: std.sync.Mutex<f32>
+    hues: ui.ImageId
+    shades: ui.ImageId
+    shades_hue: f32 = -1.0
+    /// Messages for the app that came of no input.
+    late: std.sync.Mutex<Vec<M>>
     /// Where on the thumb of a bar the pointer holds it.
     grab: f32 = 0.0
     ime: ui.ImeCursor = ui.ImeCursor.inactive()
@@ -158,6 +183,8 @@ pub fn Kit.new<M: std.Portable>(dark: bool, still: bool, width: f32, height: f32
         first: std.sync.Mutex.new(ui.NO_KEY)
         row_now: std.sync.Mutex.new(-1i64)
         asked_now: std.sync.Mutex.new(Vec.new<buk.Asked>())
+        screen_now: std.sync.Mutex.new(ui.NO_KEY)
+        start: std.sync.Mutex.new(ui.NO_KEY)
         toasts: buk.Toasts<M> {}
         docked: std.sync.Mutex.new(false)
         typed: std.sync.Mutex.new(Map.new<ui.Id, buk.Typed>())
@@ -167,17 +194,33 @@ pub fn Kit.new<M: std.Portable>(dark: bool, still: bool, width: f32, height: f32
         areas: std.sync.Mutex.new(Map.new<ui.Id, buk.Area>())
         lists: std.sync.Mutex.new(Map.new<ui.Id, buk.ListWas>())
         row_at: std.sync.Mutex.new(Option<buk.Slide>.None)
+        sorted: std.sync.Mutex.new(Map.new<ui.Id, buk.Sorted>())
+        late: std.sync.Mutex.new(Vec.new<M>())
+        dyes: std.sync.Mutex.new(Map.new<ui.Id, buk.Dye>())
+        open_wish: std.sync.Mutex.new(Option<buk.Open>.None)
+        close_wish: std.sync.Mutex.new(ui.NO_KEY)
+        hue_wish: std.sync.Mutex.new(-1.0f32)
+        hues: ui.ImageId.none()
+        shades: ui.ImageId.none()
         sizes: std.sync.Mutex.new(Map.new<ui.Id, (ui.Rect, bool)>())
     }
 }
 
 pub fn Kit.close<M>(move k: buk.Kit<M>) {
-    let buk.Kit { notes, moves, held, typed, clip, paste, at_caret, sizes, areas, first, row_now, asked_now, docked, lists, row_at, .. } = move k
+    let buk.Kit { notes, moves, held, typed, clip, paste, at_caret, sizes, areas, first, row_now, asked_now, docked, lists, row_at, screen_now, start, sorted, dyes, open_wish, close_wish, hue_wish, late, .. } = move k
     let _ = std.sync.Mutex.into_inner(move notes)
     let _ = std.sync.Mutex.into_inner(move held)
     let _ = std.sync.Mutex.into_inner(move moves)
     let _ = std.sync.Mutex.into_inner(move asked_now)
     let _ = std.sync.Mutex.into_inner(move docked)
+    let _ = std.sync.Mutex.into_inner(move screen_now)
+    let _ = std.sync.Mutex.into_inner(move start)
+    let _ = std.sync.Mutex.into_inner(move sorted)
+    let _ = std.sync.Mutex.into_inner(move dyes)
+    let _ = std.sync.Mutex.into_inner(move open_wish)
+    let _ = std.sync.Mutex.into_inner(move close_wish)
+    let _ = std.sync.Mutex.into_inner(move hue_wish)
+    let _ = std.sync.Mutex.into_inner(move late)
     let _ = std.sync.Mutex.into_inner(move lists)
     let _ = std.sync.Mutex.into_inner(move row_at)
     let _ = std.sync.Mutex.into_inner(move first)

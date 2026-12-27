@@ -43,6 +43,8 @@ struct Open { id: ui.Id, at: ui.Rect, apart: f32, fresh: bool = true }
 /// What `draw` says is in it.
 enum Inside<M> {
     Menu { m: buk.Menu, sends: Vec<M> }
+    Dye { d: buk.DyeNow }
+    Picks { p: buk.Picks, sends: Vec<M>, cleared: M }
 }
 
 struct Held<M> { owner: ui.Id, inside: buk.Inside<M> }
@@ -184,6 +186,8 @@ fn floats<M: std.Clone + std.Storable>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>
                 v.decorative()
                 match h.inside {
                     .Menu { m, sends } => menu_card(k, mut v, o, m, sends)
+                    .Dye { d } => dye_card(k, mut v, o, d)
+                    .Picks { p, sends, cleared } => picks_card(k, mut v, o, p, sends, cleared)
                 }
             }
         }

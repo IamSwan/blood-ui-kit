@@ -1,0 +1,676 @@
+/// Colours: one, or a gradient of as many as one likes. A row of swatches and a plus; a click opens a swatch: its shades,
+/// its hue, its code, and a button that removes it. A colour is `0xRRGGBB`.
+namespace buk
+
+pub struct Colours {
+    name: str = ""
+    colours: Vec<u32> = []
+    /// No plus from this many on; 0: there is no limit. With 1 it is a single swatch.
+    most: u64 = 0
+    disabled: bool = false
+    on: buk.Ground = .Page
+}
+
+/// What the user did to the colours of a field.
+@derive(Copy, Eq)
+pub enum Dyed {
+    /// This colour changes, also while the pointer drags.
+    Edited { i: u64, colour: u32 }
+    /// Append it, and it opens.
+    Added { colour: u32 }
+    /// Never told of the only colour.
+    Removed { i: u64 }
+    /// The first goes to where the second is, and those between them make room.
+    Moved { from: u64, to: u64 }
+}
+
+/// A colour as hue (0 to 360), saturation and value (0 to 1).
+@derive(Copy, Eq)
+struct Hsv { h: f32 = 0.0, s: f32 = 0.0, v: f32 = 0.0 }
+
+fn hsv_of(c: u32) -> buk.Hsv {
+    let r = ((c >> 16) & 255).to_f32() / 255.0
+    let g = ((c >> 8) & 255).to_f32() / 255.0
+    let b = (c & 255).to_f32() / 255.0
+    let most = std.num.max(r, std.num.max(g, b))
+    let by = most - std.num.min(r, std.num.min(g, b))
+    let h = if by <= 0.0 { 0.0f32 } else if most == r { (g - b) / by } else if most == g { 2.0 + (b - r) / by } else { 4.0 + (r - g) / by }
+    buk.Hsv { h: std.f32.rem_euclid(h * 60.0, 360.0), s: if most > 0.0 { by / most } else { 0.0 }, v: most }
+}
+
+/// Red, green and blue from 0 to 1.
+priv fn channels(x: buk.Hsv) -> (f32, f32, f32) {
+    let h = std.f32.rem_euclid(x.h, 360.0) / 60.0
+    let c = x.v * x.s
+    let part = c * (1.0 - std.f32.abs(std.f32.rem_euclid(h, 2.0) - 1.0))
+    let least = x.v - c
+    let (r, g, b) = if h < 1.0 { (c, part, 0.0f32) } else if h < 2.0 { (part, c, 0.0f32) } else if h < 3.0 { (0.0f32, c, part) }
+        else if h < 4.0 { (0.0f32, part, c) } else if h < 5.0 { (part, 0.0f32, c) } else { (c, 0.0f32, part) }
+    (r + least, g + least, b + least)
+}
+
+priv fn byte(x: f32) -> u32 { std.f32.floor(std.num.max(0.0, std.num.min(1.0, x)) * 255.0 + 0.5).to_u32() }
+
+fn Hsv.rgb(x: buk.Hsv) -> u32 {
+    let (r, g, b) = channels(x)
+    (byte(r) << 16) | (byte(g) << 8) | byte(b)
+}
+
+const DIGITS: str = "0123456789ABCDEF"
+
+/// "#FF8800"
+pub fn colour_code(c: u32) -> str {
+    let s = "#"
+    for i in 0u32..6 {
+        let d = ((c >> (20 - 4 * i)) & 15).to_u64()
+        s.push(DIGITS[d..d + 1])
+    }
+    s
+}
+
+/// What a text says as a colour code: how many digits it has, 3 or 6 when it is one; 0: not yet; -1: it can't become one.
+fn code_read(text: str) -> (i64, u32) {
+    let n: i64 = 0
+    let c: u32 = 0
+    let first = true
+    for i in 0..text.len {
+        let b = text.byte(i)
+        if b == 32 { continue }
+        if b == 35 && first {
+            first = false
+            continue
+        }
+        first = false
+        let d: u32 = if b >= 48 && b <= 57 { b.to_u32() - 48 } else if b >= 65 && b <= 70 { b.to_u32() - 55 } else if b >= 97 && b <= 102 { b.to_u32() - 87 } else { return (-1, 0) }
+        n += 1
+        if n > 6 { return (-1, 0) }
+        c = (c << 4) | d
+    }
+    if n == 6 { return (6, c) }
+    if n == 3 { return (3, ((c >> 8) & 15) * 0x110000 + ((c >> 4) & 15) * 0x1100 + (c & 15) * 0x11) }
+    (0, 0)
+}
+
+/// What the kit knows of a field of colours.
+struct Dye {
+    /// The cell with the focus, the one the pointer went down on, what it drags, where to, and the one it is over.
+    at: i64 = 0
+    held: i64 = -1
+    dragged: i64 = -1
+    target: i64 = 0
+    over: i64 = -1
+    taken: u32 = 0
+    down_x: f32 = 0.0
+    down_y: f32 = 0.0
+    count: u64 = 0
+    /// The swatch that is open, or -1, and whether the next new one opens.
+    open: i64 = -1
+    adding: bool = false
+    /// The pointer holds the shades or the hues.
+    pressed: bool = false
+    /// What is edited. It is not read back from the colour: black has no hue, grey neither, and each reading rounds.
+    now: buk.Hsv = buk.Hsv {}
+    made: u32 = 0
+    code: str = ""
+    wrong: bool = false
+    /// A code of three digits stands there, which may be half of a longer one: Enter takes it, or leaving.
+    short: bool = false
+    short_colour: u32 = 0
+    in_code: bool = false
+    /// The colour in the app's own list, as it was last seen, and what the app is still to hear.
+    seen: u32 = 0
+    tell: Vec<buk.Dyed> = []
+}
+
+fn Dye.show_code(mut d: buk.Dye) {
+    d.code = colour_code(d.made)
+    d.wrong = false
+    d.short = false
+}
+
+/// Takes over a colour. What it does not have, a hue or a saturation, stays as it was.
+fn Dye.load(mut d: buk.Dye, c: u32) {
+    let x = hsv_of(c)
+    if x.v > 0.0 {
+        if x.s > 0.0 { d.now.h = x.h }
+        d.now.s = x.s
+    }
+    d.now.v = x.v
+    d.made = c
+}
+
+/// Another hue, saturation or value: the new colour, if it is one.
+priv fn Dye.set(mut d: buk.Dye, h: f32, s: f32, v: f32) -> Option<u32> {
+    d.now = buk.Hsv { h: std.num.max(0.0, std.num.min(360.0, h)), s: std.num.max(0.0, std.num.min(1.0, s)), v: std.num.max(0.0, std.num.min(1.0, v)) }
+    let c = d.now.rgb()
+    let other = c != d.made
+    d.made = c
+    d.show_code()
+    if other { .Some(c) } else { .None }
+}
+
+fn Kit.dye_take<M>(k: buk.Kit<M>, id: ui.Id) -> buk.Dye { k.dyes.with { mut m => m.remove(id) } ?? buk.Dye {} }
+fn Kit.dye_put<M>(k: buk.Kit<M>, id: ui.Id, move d: buk.Dye) { k.dyes.with { mut m => { let _ = m.insert(id, move d) } } }
+
+/// Where the cells of a field stand: in one row while each gets 48 points, then in columns.
+@derive(Copy)
+struct Cells { count: i64, all: i64, columns: i64, w: f32, h: f32, plus: f32, radius: f32 }
+
+const CELL_GAP: f32 = 6.0
+
+priv fn cells(t: buk.Tokens, f: buk.Colours, width: f32) -> buk.Cells {
+    let count = f.colours.len().to_i64()
+    let more = f.most == 0 || f.colours.len() < f.most
+    let all = count + if more { 1 } else { 0 }
+    let tall: f32 = if t.low { 46.0 } else { 52.0 }
+    let shared = (width - (if more { tall + CELL_GAP } else { 0.0 }) - (count - 1).to_f32() * CELL_GAP) / std.num.max(1i64, count).to_f32()
+    let one = count == 0 || shared >= 48.0
+    let columns = if one { std.num.max(1i64, all) } else { std.num.max(1i64, std.f32.floor((width + CELL_GAP) / (48.0 + CELL_GAP)).to_i64()) }
+    let w = std.num.max(1.0, std.f32.floor(if one { std.num.min(180.0, shared) } else { (width - (columns - 1).to_f32() * CELL_GAP) / columns.to_f32() }))
+    buk.Cells { count, all, columns, w, h: if one { tall } else { 40.0 }, plus: if one { tall } else { w }, radius: if one { buk.RADIUS_CARD } else { buk.RADIUS_CONTROL } }
+}
+
+priv fn Cells.x(c: buk.Cells, i: i64) -> f32 { (i % c.columns).to_f32() * (c.w + CELL_GAP) }
+/// Between two rows is room for the mark of the open one.
+priv fn Cells.y(c: buk.Cells, i: i64) -> f32 { (i / c.columns).to_f32() * (c.h + 12.0) }
+
+/// The cell under a point, or -1.
+priv fn Cells.hit(c: buk.Cells, x: f32, y: f32) -> i64 {
+    if x < 0.0 || y < 0.0 { return -1 }
+    let column = std.f32.floor(x / (c.w + CELL_GAP)).to_i64()
+    let row = std.f32.floor(y / (c.h + 12.0)).to_i64()
+    let i = row * c.columns + column
+    if column >= c.columns || i >= c.all { return -1 }
+    if y - row.to_f32() * (c.h + 12.0) >= c.h { return -1 }
+    if x - column.to_f32() * (c.w + CELL_GAP) >= (if i == c.count { c.plus } else { c.w }) { return -1 }
+    i
+}
+
+/// The swatch nearest to a point.
+priv fn Cells.near(c: buk.Cells, x: f32, y: f32) -> i64 {
+    let column = std.num.max(0i64, std.num.min(c.columns - 1, std.f32.floor(x / (c.w + CELL_GAP)).to_i64()))
+    let row = std.num.max(0i64, std.num.min((c.count - 1) / c.columns, std.f32.floor(y / (c.h + 12.0)).to_i64()))
+    std.num.min(c.count - 1, row * c.columns + column)
+}
+
+/// A field of colours, as wide as there is room. `said` gives the message for what the user did.
+///
+/// One Tab stop: the arrows go from swatch to swatch, Enter and Space open one, Delete removes it, Ctrl+Left and
+/// Ctrl+Right move it, and so does dragging. In the editor the arrows change the shade and the hue.
+pub fn colour_field<M: std.Clone + std.Storable>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, f: buk.Colours, said: |buk.Dyed| -> M) {
+    let id = v.scope_id().child(key)
+    let c = cells(k.t, f, k.size_of(id, ui.Size { w: 320.0, h: 52.0 }).w)
+    let d = k.dye_take(id)
+    d.follow(k, id, f, c)
+    field_cells(k, mut v, key, id, f, c, d)
+    k.note(id, if d.over == c.count { k.texts.colour_add.clone() } else { "" }, f.disabled)
+    if !f.disabled { field_input(k, mut v, id, f, c, mut d) }
+    while d.tell.len() > 0 {
+        let x = d.tell.remove(0) ?? buk.Dyed.Removed { i: 0 }
+        let m = said(x)
+        k.late.with { mut l => l.push(move m) }
+    }
+    if d.open >= 0 && d.open < c.count && k.is_open(id) {
+        let i = d.open.to_u64()
+        let what = buk.DyeNow { i, name: swatch_name(k.texts, i, f.colours.len()), has_remove: f.most != 1, can_remove: f.colours.len() > 1 }
+        k.hold(buk.Held { owner: id, inside: .Dye { d: move what } })
+    }
+    k.dye_put(id, move d)
+}
+
+/// What the editor shows.
+struct DyeNow { i: u64, name: str, has_remove: bool, can_remove: bool }
+
+priv fn swatch_name(t: buk.Texts, i: u64, count: u64) -> str { std.text.replace(std.text.replace(t.colour_name, "{n}", "${i + 1}"), "{count}", "$count") }
+
+/// Another number of colours, or another colour in the place of the open one.
+priv fn Dye.follow<M>(mut d: buk.Dye, k: buk.Kit<M>, id: ui.Id, f: buk.Colours, c: buk.Cells) {
+    let count = f.colours.len()
+    if count != d.count {
+        // What the pointer holds may be another one now.
+        d.held = -1
+        d.dragged = -1
+        if d.adding && count == d.count + 1 { d.show(k, id, f, c, count.to_i64() - 1) }
+        else if d.open >= 0 && (d.open >= c.count || f.colours[std.num.min(d.open.to_u64(), std.num.max(count, 1) - 1)] != d.seen) {
+            d.open = -1
+            d.short = false
+            k.close_wish.with { mut x => x = id }
+        }
+        d.count = count
+        d.adding = false
+    }
+    if d.open >= 0 && d.open < c.count {
+        let now = f.colours[d.open.to_u64()]
+        if now != d.seen {
+            d.seen = now
+            if now != d.made {
+                d.load(now)
+                d.show_code()
+            }
+        }
+    }
+}
+
+priv fn Dye.show<M>(mut d: buk.Dye, k: buk.Kit<M>, id: ui.Id, f: buk.Colours, c: buk.Cells, i: i64) {
+    d.at = i
+    d.open = i
+    d.load(f.colours[i.to_u64()])
+    d.seen = d.made
+    d.show_code()
+    let r = k.rect_of(id.child("row#0"), ui.Rect { x: 0.0, y: 0.0, w: 320.0, h: 52.0 })
+    let at = ui.Rect { x: r.x + c.x(i), y: r.y + c.y(i), w: c.w, h: c.h }
+    k.open_wish.with { mut o => o = .Some(buk.Open { id, at, apart: 14.0 }) }
+}
+
+priv fn field_cells<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, id: ui.Id, f: buk.Colours, c: buk.Cells, d: buk.Dye) {
+    let rows = std.num.max(0i64, c.all - 1) / c.columns + 1
+    let g = v.open_col(key, ui.Box { h: .Fixed { pt: (rows - 1).to_f32() * (c.h + 12.0) + c.h }, gap: 12.0 })
+    v.describe_click_label(f.name)
+    let stop = std.num.max(0i64, std.num.min(d.at, c.all - 1))
+    for r in 0..rows {
+        let row = v.open_row("row#$r", ui.Box { h: .Fixed { pt: c.h }, gap: CELL_GAP })
+        if r == 0 { let _ = k.rect_of(v.last_id(), ui.Rect { x: 0.0, y: 0.0, w: 320.0, h: 52.0 }) }
+        for i in r * c.columns..std.num.min(c.all, (r + 1) * c.columns) {
+            if i < c.count { swatch(k, mut v, id, f, c, d, i, k.ringed(id) && i == stop) } else { plus(k, mut v, f, c, d, k.ringed(id) && i == stop) }
+        }
+        v.end(move row)
+    }
+    v.end(move g)
+}
+
+priv fn cell_ring<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, w: f32, h: f32, radius: f32) {
+    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: -4.0, y: -4.0, w: w + 8.0, h: h + 8.0 }, fill: ui.Color.clear(), radius: radius + 4.0, border_w: buk.FOCUS_WIDTH, border_color: k.t.ink })
+}
+
+priv fn swatch<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, id: ui.Id, f: buk.Colours, c: buk.Cells, d: buk.Dye, i: i64, ringed: bool) {
+    let t = k.t
+    let lit = v.spring("lit$i", if d.over == i && d.dragged < 0 { 1.0 } else { 0.0 }, buk.FAST)
+    let fill = buk.rgb(f.colours[i.to_u64()]).mix_srgb(t.sheet, 0.14 * lit)
+    if (d.dragged == i && d.target != i) || f.disabled { fill = fill.mix_srgb(match f.on { .Page => t.page, .Sheet => t.sheet, .Pop => t.pop }, 0.6) }
+    // The thin inner line shows a dark colour on a dark ground.
+    let style = v.style(ui.Style { bg: .Some(fill), radius: c.radius, border_w: 1.0, border: .Some(t.edge) })
+    let g = v.open_stack("s$i", ui.Box { w: .Fixed { pt: c.w }, h: .Fixed { pt: c.h }, style })
+    v.describe_image("${swatch_name(k.texts, i.to_u64(), f.colours.len())}, ${colour_code(f.colours[i.to_u64()])}")
+    if k.is_open(id) && d.open == i { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: 3.0, y: c.h + 4.0, w: c.w - 6.0, h: 4.0 }, fill: t.ink, radius: 2.0 }) }
+    if ringed { cell_ring(k, mut v, c.w, c.h, c.radius) }
+    // Where the dragged colour lands. Higher than the swatches, or it would be lost beside a pale one.
+    if d.dragged >= 0 && d.target != d.dragged && d.target == i {
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: if i > d.dragged { c.w + 2.0 } else { -4.0 }, y: -4.0, w: 2.0, h: c.h + 8.0 }, fill: t.ink, radius: 1.0 })
+    }
+    v.end(move g)
+}
+
+priv fn plus<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, f: buk.Colours, c: buk.Cells, d: buk.Dye, ringed: bool) {
+    let t = k.t
+    let lit = v.spring("lit-plus", if d.over == c.count && d.dragged < 0 { 1.0 } else { 0.0 }, buk.FAST)
+    let style = v.style(ui.Style { bg: .Some((if f.on is .Pop { t.pop_tone } else { t.tone }).mix_srgb(t.tone_2, lit)), radius: c.radius, opacity: if f.disabled { t.dim(0.45) } else { 1.0 } })
+    let g = v.open_row("plus", ui.Box { w: .Fixed { pt: c.plus }, h: .Fixed { pt: c.h }, align: .Center, justify: .Center, style })
+    if ringed { cell_ring(k, mut v, c.plus, c.h, c.radius) }
+    icon(mut v, "icon", .Plus, 18.0, t.ink)
+    v.end(move g)
+}
+
+/// The pointer and the keys on the field declared last.
+priv fn field_input<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, id: ui.Id, f: buk.Colours, c: buk.Cells, mut d: buk.Dye) {
+    if !ui.engine.mark_input_last(mut v) { return }
+    let .Some(e) = ui.engine.take_input_event(mut v) else { return }
+    v.input_reply = ui.engine.INPUT_REPLY_PASS
+    let stop = std.num.max(0i64, std.num.min(d.at, c.all - 1))
+    let tell: Option<buk.Dyed> = .None
+    let press: i64 = -1
+    match e.kind {
+        .Down { button, .. } => {
+            if !(button is .Left) { return }
+            d.held = c.hit(e.x, e.y)
+            d.down_x = e.x
+            d.down_y = e.y
+            if d.held >= 0 {
+                d.at = d.held
+                if d.held < c.count { d.taken = f.colours[d.held.to_u64()] }
+            }
+        }
+        .Move => {
+            let was = d.over
+            d.over = c.hit(e.x, e.y)
+            if d.held < 0 {
+                if was == d.over { return }
+            } else if d.held < c.count && c.count > 1 {
+                if std.f32.abs(e.x - d.down_x) > 6.0 || std.f32.abs(e.y - d.down_y) > 6.0 { d.dragged = d.held }
+                if d.dragged >= 0 { d.target = c.near(e.x, e.y) }
+            }
+        }
+        .Leave => {
+            if d.over < 0 { return }
+            d.over = -1
+        }
+        .Cancel => {
+            d.held = -1
+            d.dragged = -1
+        }
+        .Up { button } => {
+            if !(button is .Left) { return }
+            let (held, dragged) = (d.held, d.dragged)
+            d.held = -1
+            d.dragged = -1
+            if dragged >= 0 && dragged < c.count {
+                // The app may have reordered them meanwhile.
+                if d.target != dragged && f.colours[dragged.to_u64()] == d.taken {
+                    tell = .Some(.Moved { from: dragged.to_u64(), to: d.target.to_u64() })
+                    d.at = d.target
+                }
+            } else if held >= 0 && held == c.hit(e.x, e.y) { press = held }
+        }
+        .Key { key, repeat } => {
+            if d.dragged >= 0 {
+                if key is .Escape {
+                    d.held = -1
+                    d.dragged = -1
+                }
+                answered(mut v, .Kit(.Typed))
+                return
+            }
+            if e.mods.opt { return }
+            if e.mods.ctrl {
+                let to = if key is .Left { stop - 1 } else if key is .Right { stop + 1 } else { return }
+                if stop >= c.count || to < 0 || to >= c.count { return }
+                d.at = to
+                tell = .Some(.Moved { from: stop.to_u64(), to: to.to_u64() })
+            } else {
+                let to: i64 = match key {
+                    .Left => stop - 1
+                    .Right => stop + 1
+                    .Up => stop - c.columns
+                    // The last row may be shorter.
+                    .Down => if stop / c.columns < (c.all - 1) / c.columns { std.num.min(c.all - 1, stop + c.columns) } else { -1 }
+                    .Home => 0
+                    .End => c.all - 1
+                    .Enter | .Space => {
+                        if !repeat { press = stop }
+                        stop
+                    }
+                    .Delete => {
+                        if !repeat && stop < c.count && c.count > 1 { tell = .Some(.Removed { i: stop.to_u64() }) }
+                        stop
+                    }
+                    _ => -1
+                }
+                if to < 0 || to >= c.all { return }
+                d.at = if tell is .Some(_) { std.num.min(stop, c.count - 2) } else { to }
+            }
+        }
+        _ => return
+    }
+    if press >= 0 && press < c.count { d.show(k, id, f, c, press) }
+    else if press >= 0 {
+        let last = hsv_of(if c.count > 0 { f.colours[c.count.to_u64() - 1] } else { 0xffffff })
+        d.adding = true
+        tell = .Some(.Added { colour: buk.Hsv { h: std.f32.rem_euclid(last.h + 40.0, 360.0), s: std.num.max(0.5, last.s), v: std.num.max(0.5, last.v) }.rgb() })
+    }
+    if tell is .Some(x) { d.tell.push(x) }
+    answered(mut v, .Kit(.Typed))
+}
+
+const SHADES_W: f32 = 240.0
+const SHADES_H: f32 = 148.0
+const HUES_H: f32 = 16.0
+
+/// The editor of the open swatch.
+fn dye_card<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, o: buk.Open, what: buk.DyeNow) {
+    let w: f32 = 264.0
+    let h: f32 = 246.0
+    let left = std.num.max(8.0, std.num.min(k.size.w - 8.0 - w, o.at.x))
+    let under = o.at.y + o.at.h + o.apart
+    let lowest = k.size.h - 8.0 - h
+    let top = if under <= lowest { under } else if o.at.y - 8.0 - h >= 8.0 { std.num.min(lowest, o.at.y - 8.0 - h) } else { std.num.max(8.0, lowest) }
+    let d = k.dye_take(o.id)
+    let hue = d.now.h
+    k.hue_wish.with { mut x => x = hue }
+    float_card(k, mut v, left, top, w, h) { mut v => dye_parts(k, mut v, o.id, what, mut d) }
+    k.dye_put(o.id, move d)
+}
+
+priv fn dye_parts<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, owner: ui.Id, what: buk.DyeNow, mut d: buk.Dye) {
+    let g = v.open_col("in", ui.Box { h: .Fill, pad: ui.Insets.all(12.0) })
+    v.describe_click_label(what.name)
+    let first = v.scope_id().child("shades")
+    k.first.with { mut f => f = first }
+    shades(k, mut v, d)
+    let new = surface_input(mut v, mut d, SHADES_W, SHADES_H, true)
+    // The hues take the pointer 6 points around them too.
+    v.spacer("a", .Fixed { pt: 1.0 }, .Fixed { pt: 6.0 })
+    hues(k, mut v, d)
+    let new_hue = surface_input(mut v, mut d, SHADES_W, HUES_H, false)
+    v.spacer("b", .Fixed { pt: 1.0 }, .Fixed { pt: 6.0 })
+    if new is .None { new = new_hue }
+    let last = v.open_row("last", ui.Box { h: .Fixed { pt: 34.0 }, gap: 6.0, align: .Center })
+    let by_code = code_field(k, mut v, mut d)
+    if new is .None { new = by_code }
+    if what.has_remove {
+        let tip = if what.can_remove { k.texts.colour_remove.clone() } else { k.texts.colour_last.clone() }
+        let place = v.open_row("remove", ui.Box { w: .Fixed { pt: 34.0 }, h: .Fixed { pt: 34.0 }, align: .Center, justify: .Center })
+        button_sends(k, mut v, "button", buk.Button { icon: .Trash, tip: move tip, kind: .Quiet, small: true, on: .Pop, disabled: !what.can_remove }, .Kit(.DyeGone { id: owner, at: what.i }))
+        v.end(move place)
+    }
+    v.end(move last)
+    v.end(move g)
+    if d.wrong { code_wrong(k, mut v) }
+    if new is .Some(colour) { d.tell.push(.Edited { i: what.i, colour }) }
+}
+
+/// Over the hues: nothing moves for it.
+priv fn code_wrong<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>) {
+    let over = v.style(ui.Style { overlay: true, blocks_input: false })
+    v.col("wrong", ui.Box { h: .Fill, style: over, pad: ui.Insets { left: 12.0, top: 165.0, right: 0.0, bottom: 0.0 } }) { mut v => tip_card(k, mut v, "card", k.texts.colour_wrong) }
+}
+
+/// What a tooltip shows, for a sentence that stands beside a control.
+pub fn tip_card<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, text: str) {
+    let card = v.style(ui.Style { bg: .Some(k.t.ink), radius: buk.RADIUS_CONTROL })
+    v.row(key, ui.Box { w: .Hug, h: .Fixed { pt: 29.0 }, align: .Center, style: card, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
+        words(mut v, "text", text, .Strong, buk.TEXT_LABEL, k.t.on_ink)
+        v.describe_live_polite()
+    }
+}
+
+/// The colour itself in a white ring with a dark line around it, so it shows on every colour.
+priv fn knob<M>(mut v: ui.View<buk.Msg<M>>, x: f32, y: f32, colour: u32) {
+    let line = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0, 0.4)), radius: 10.0 })
+    let white = v.style(ui.Style { bg: .Some(buk.rgb(0xffffff)), radius: 9.0 })
+    let itself = v.style(ui.Style { bg: .Some(buk.rgb(colour)), radius: 6.0 })
+    v.col("knob", ui.Box { h: .Fill, pad: ui.Insets { left: x - 10.0, top: y - 10.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+        v.row("line", ui.Box { w: .Fixed { pt: 20.0 }, h: .Fixed { pt: 20.0 }, align: .Center, justify: .Center, style: line }) { mut v =>
+            v.row("white", ui.Box { w: .Fixed { pt: 18.0 }, h: .Fixed { pt: 18.0 }, align: .Center, justify: .Center, style: white }) { mut v =>
+                v.rect("colour", ui.Box { w: .Fixed { pt: 12.0 }, h: .Fixed { pt: 12.0 }, style: itself })
+            }
+        }
+    }
+}
+
+priv fn surface_ring<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, h: f32, radius: f32, offset: f32) {
+    let by = offset + buk.FOCUS_WIDTH
+    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: -by, y: -by, w: SHADES_W + 2.0 * by, h: h + 2.0 * by }, fill: ui.Color.clear(), radius: radius + by, border_w: buk.FOCUS_WIDTH, border_color: k.t.ink })
+}
+
+priv fn percent(x: f32) -> str { "${std.f32.floor(x * 100.0 + 0.5).to_i64()}" }
+
+/// Pale to full from left to right, dark at the bottom.
+priv fn shades<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, d: buk.Dye) {
+    let g = v.open_stack("shades", ui.Box { w: .Fixed { pt: SHADES_W }, h: .Fixed { pt: SHADES_H } })
+    let said = std.text.replace(k.texts.colour_shade_value, "{code}", colour_code(d.made))
+    said = std.text.replace(said, "{saturation}", percent(d.now.s))
+    said = std.text.replace(said, "{brightness}", percent(d.now.v))
+    v.describe_click_label("${k.texts.colour_shade}: $said")
+    if k.ringed(v.scope_id()) { surface_ring(k, mut v, SHADES_H, buk.RADIUS_CONTROL, 2.0) }
+    let look = v.style(ui.Style { radius: buk.RADIUS_CONTROL, border_w: 1.0, border: .Some(k.t.edge) })
+    if !k.shades.is_none() { v.image_styled("colours", ui.Size { w: SHADES_W, h: SHADES_H }, k.shades, look) }
+    knob(mut v, std.num.max(12.0, std.num.min(SHADES_W - 12.0, d.now.s * SHADES_W)), std.num.max(12.0, std.num.min(SHADES_H - 12.0, (1.0 - d.now.v) * SHADES_H)), d.made)
+    v.end(move g)
+}
+
+priv fn hues<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, d: buk.Dye) {
+    let g = v.open_stack("hues", ui.Box { w: .Fixed { pt: SHADES_W }, h: .Fixed { pt: HUES_H + 12.0 } })
+    v.describe_click_label("${k.texts.colour_hue}: ${std.f32.floor(d.now.h + 0.5).to_i64()}")
+    let look = v.style(ui.Style { radius: HUES_H / 2.0 })
+    let ringed = k.ringed(v.scope_id())
+    v.col("place", ui.Box { pad: ui.Insets { left: 0.0, top: 6.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+        v.stack("bar", ui.Box { h: .Fixed { pt: HUES_H } }) { mut v =>
+            if ringed { surface_ring(k, mut v, HUES_H, HUES_H / 2.0, buk.FOCUS_OFFSET) }
+            if !k.hues.is_none() { v.image_styled("colours", ui.Size { w: SHADES_W, h: HUES_H }, k.hues, look) }
+        }
+    }
+    knob(mut v, std.num.max(10.0, std.num.min(SHADES_W - 10.0, d.now.h / 360.0 * SHADES_W)), 14.0, buk.Hsv { h: d.now.h, s: 1.0, v: 1.0 }.rgb())
+    v.end(move g)
+}
+
+/// The pointer and the keys on the shades (`both`) or the hues, declared last. The new colour.
+priv fn surface_input<M>(mut v: ui.View<buk.Msg<M>>, mut d: buk.Dye, w: f32, h: f32, both: bool) -> Option<u32> {
+    if !ui.engine.mark_input_last(mut v) { return .None }
+    let .Some(e) = ui.engine.take_input_event(mut v) else { return .None }
+    v.input_reply = ui.engine.INPUT_REPLY_PASS
+    let n = d.now
+    let here: (f32, f32, f32) = if both { (n.h, e.x / w, 1.0 - e.y / h) } else { (e.x / w * 360.0, n.s, n.v) }
+    let to: (f32, f32, f32) = match e.kind {
+        .Down { button, .. } => {
+            if !(button is .Left) { return .None }
+            d.pressed = true
+            here
+        }
+        .Move => {
+            if !d.pressed { return .None }
+            here
+        }
+        .Up { .. } | .Cancel => {
+            d.pressed = false
+            answered(mut v, .Kit(.Typed))
+            return .None
+        }
+        .Key { key, .. } => {
+            if e.mods.ctrl || e.mods.opt { return .None }
+            let step: f32 = if e.mods.shift { 10.0 } else { 1.0 }
+            // In hundredths of the shades, or degrees of the hue.
+            let (x, y): (f32, f32) = match key {
+                .Left => (0.0 - step, 0.0)
+                .Right => (step, 0.0)
+                .Up => (0.0, step)
+                .Down => (0.0, 0.0 - step)
+                .PageUp => (0.0, 10.0)
+                .PageDown => (0.0, -10.0)
+                .Home => (-1000.0, 0.0)
+                .End => (1000.0, 0.0)
+                _ => return .None
+            }
+            if both { (n.h, n.s + x * 0.01, n.v + y * 0.01) } else { (n.h + x + y, n.s, n.v) }
+        }
+        _ => return .None
+    }
+    let new = d.set(to.0, to.1, to.2)
+    answered(mut v, .Kit(.Typed))
+    new
+}
+
+priv fn code_field<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, mut d: buk.Dye) -> Option<u32> {
+    let g = v.open_stack("code", ui.Box { h: .Fixed { pt: 34.0 } })
+    let id = v.scope_id().child("box")
+    let name = if d.wrong { "${k.texts.colour_code}. ${k.texts.colour_wrong}" } else { k.texts.colour_code.clone() }
+    d.in_code = k.focus == id
+    // As far on the left as the icon needs on the right: the text stays in the middle.
+    let said = entry(k, mut v, "box", buk.Entry { text: d.code.clone(), name: move name, accepts: true, high: 34.0, ground: k.t.pop_tone, radius: buk.RADIUS_CONTROL, cut: .Strong, centre: true, pad: ui.Insets.xy(28.0, 0.0) })
+    if d.wrong {
+        v.row("mark", ui.Box { h: .Fill, align: .Center, justify: .End, pad: ui.Insets.xy(9.0, 0.0) }) { mut v => icon(mut v, "icon", .Alert, 15.0, k.t.ink) }
+    }
+    v.end(move g)
+    let new: Option<u32> = .None
+    match move said {
+        .Some(.Edited(text)) => {
+            // The colour follows while a whole code stands there.
+            let (digits, colour) = code_read(text)
+            d.code = move text
+            d.wrong = digits < 0
+            d.short = digits == 3
+            d.short_colour = colour
+            if digits == 6 && colour != d.made {
+                d.load(colour)
+                new = .Some(colour)
+            }
+        }
+        .Some(.Accepted) => {
+            if d.short && d.short_colour != d.made {
+                d.load(d.short_colour)
+                new = .Some(d.short_colour)
+            }
+            if code_read(d.code).0 > 0 {
+                d.show_code()
+                k.typed_put(id, buk.Typed { text: d.code.clone(), anchor: 0, caret: d.code.len })
+            } else { d.wrong = true }
+        }
+        .None => ()
+    }
+    new
+}
+
+/// After a frame: what `draw` wants to open or close, and a short code that is taken once the focus leaves it or the
+/// editor closes.
+fn Kit.mind_dyes<M: std.Clone + std.Storable>(mut k: buk.Kit<M>, w: ui.Scene<buk.Msg<M>>) -> bool {
+    let close = k.close_wish.with { mut x => std.mem.replace(mut x, ui.NO_KEY) }
+    let changed = false
+    if !close.is_none() && k.is_open(close) {
+        k.shut()
+        changed = true
+    }
+    let wish = k.open_wish.with { mut o => std.mem.replace(mut o, .None) }
+    let fresh = wish is .Some(_)
+    if fresh {
+        k.open = wish
+        changed = true
+    }
+    let ids = Vec.new<ui.Id>()
+    k.dyes.with { mut m => for x in m.keys_view()[0..] { ids.push(x) } }
+    for i in 0..ids.len() {
+        let d = k.dye_take(ids[i])
+        if w.rect_of(ids[i]) is .None { continue }
+        let open = k.is_open(ids[i])
+        if d.open >= 0 && !fresh && (!open || (!d.in_code && d.code != colour_code(d.made))) {
+            if d.short && d.short_colour != d.made {
+                d.tell.push(.Edited { i: d.open.to_u64(), colour: d.short_colour })
+                d.load(d.short_colour)
+            }
+            d.show_code()
+            changed = true
+        }
+        if !open && d.open >= 0 { d.open = -1 }
+        k.dye_put(ids[i], move d)
+    }
+    changed
+}
+
+/// Paints the shades and the hues. The engine blends light, and these are blends of colour values: so they are pictures.
+fn Kit.mind_shades<M>(mut k: buk.Kit<M>, mut sh: ui.Window, mut w: ui.Scene<buk.Msg<M>>) needs { ui.WindowHost } {
+    let hue = k.hue_wish.with { mut x => std.mem.replace(mut x, -1.0) }
+    if hue < 0.0 { return }
+    if k.hues.is_none() {
+        let px = Vec.new<u8>()
+        for _ in 0u64..4 { for x in 0u64..240 { dot(mut px, buk.Hsv { h: (x.to_f32() + 0.5) * 1.5, s: 1.0, v: 1.0 }.rgb()) } }
+        k.hues = sh.upload_image(px[0..], 240, 4)
+        w.invalidate()
+    }
+    if hue == k.shades_hue && !k.shades.is_none() { return }
+    let (r, g, b) = channels(buk.Hsv { h: hue, s: 1.0, v: 1.0 })
+    let px = Vec.new<u8>()
+    for y in 0u64..148 {
+        let light = 1.0 - (y.to_f32() + 0.5) / 148.0
+        for x in 0u64..240 {
+            let s = (x.to_f32() + 0.5) / 240.0
+            dot(mut px, (byte((1.0 - s + s * r) * light) << 16) | (byte((1.0 - s + s * g) * light) << 8) | byte((1.0 - s + s * b) * light))
+        }
+    }
+    k.shades = sh.replace_image(k.shades, px[0..], 240, 148)
+    k.shades_hue = hue
+    w.invalidate()
+}
+
+priv fn dot(mut px: Vec<u8>, c: u32) {
+    px.push(((c >> 16) & 255).to_u8())
+    px.push(((c >> 8) & 255).to_u8())
+    px.push((c & 255).to_u8())
+    px.push(255)
+}

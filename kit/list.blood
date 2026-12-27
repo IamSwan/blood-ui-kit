@@ -72,7 +72,7 @@ pub fn list<M>(
     for i in now.first..now.last {
         let what = row(i)
         if list_heading(k, mut v, l, i, what, heading) { continue }
-        let (look, outer, inner) = row_open(k, mut v, l, now, i, what, picked)
+        let (look, outer, inner) = row_open(k, mut v, l, now, i, what, .App(picked(i, true)))
         body(buk.RowLook { ..look }, mut v)
         row_close(mut v, l, move outer, move inner, look, what)
     }
@@ -162,7 +162,7 @@ fn list_heading<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, l: buk.List, i: i6
     true
 }
 
-fn row_open<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, l: buk.List, now: buk.ListNow, i: i64, r: buk.ListRow, picked: |i64, bool| -> M) -> (buk.RowLook, ui.Group, ui.Group) {
+fn row_open<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, l: buk.List, now: buk.ListNow, i: i64, r: buk.ListRow, move msg: buk.Msg<M>) -> (buk.RowLook, ui.Group, ui.Group) {
     let t = k.t
     let chosen = !l.checks && i == l.current
     let key = "r$i"
@@ -178,7 +178,7 @@ fn row_open<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, l: buk.List, now: buk.
     let fill = rest.mix_srgb(over, lit)
     let outer = v.open_row(key, ui.Box { h: .Fixed { pt: l.row_height }, pad: ui.Insets.xy(0.0, 1.0) })
     k.note(id, if k.is_open(id) { "" } else { r.tip }, true, now.id, i, true)
-    v.on_click(.App(picked(i, true)))
+    v.on_click(move msg)
     v.describe_click_label(r.name)
     // 2 points between the fills of two rows.
     let style = v.style(ui.Style { bg: .Some(fill), radius: buk.RADIUS_CARD })

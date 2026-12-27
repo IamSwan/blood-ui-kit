@@ -1,0 +1,200 @@
+/// Picks several of about 100: a search, the entries with a check, how many are chosen, and Clear.
+namespace buk
+
+/// One entry of a pick list.
+pub struct Pick { text: str = "", checked: bool = false }
+
+pub struct Picks {
+    /// What is picked here, for assistive technology.
+    name: str = ""
+    entries: Vec<buk.Pick> = []
+    on: buk.Ground = .Page
+}
+
+/// What a pick list is about to show. The entries that were chosen when it opened stand first. A check moves no row; the
+/// next search sorts them again, and so does another number of entries.
+struct Sorted {
+    sought: str = ""
+    count: u64 = 0
+    /// The current row, and which entry stands in each.
+    at: i64 = 0
+    order: Vec<u64> = []
+}
+
+priv fn Sorted.sort(mut s: buk.Sorted, p: buk.Picks) {
+    let low = std.text.lower(s.sought)
+    let order = Vec.new<u64>()
+    for early in [true, false] {
+        for i in 0..p.entries.len() {
+            if p.entries[i].checked == early && (low == "" || std.text.contains(std.text.lower(p.entries[i].text), low)) { order.push(i) }
+        }
+    }
+    s.order = move order
+    s.count = p.entries.len()
+    s.at = 0
+}
+
+const PICK_ROW: f32 = 38.0
+
+fn Picks.chosen(p: buk.Picks) -> u64 {
+    let n: u64 = 0
+    for i in 0..p.entries.len() { if p.entries[i].checked { n += 1 } }
+    n
+}
+
+/// "English", "English, French", "English, French and 3 more"; "" when none is chosen.
+priv fn Picks.said(p: buk.Picks, t: buk.Texts) -> str {
+    let names = Vec.new<str>()
+    for i in 0..p.entries.len() { if p.entries[i].checked && names.len() < 2 { names.push(p.entries[i].text.clone()) } }
+    let n = p.chosen()
+    let two = std.text.join(names, t.list_separator)
+    if n <= 2 { return two }
+    let more = std.text.replace(t.and_more, "{}", "${n - 2}")
+    std.text.replace(more, "{names}", two)
+}
+
+/// How high a list with all its parts is when it may choose.
+fn picks_high(p: buk.Picks) -> f32 { 88.0 + std.num.max(3.0, std.num.min(7.5, p.entries.len().to_f32())) * PICK_ROW }
+
+/// A pick list on a page or in a dialog. `toggled` gives the message that checks an entry or takes its check away,
+/// `cleared` is the one for the button that leaves none.
+@inline
+pub fn pick_list<M: std.Clone>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, p: buk.Picks, toggled: |i64| -> M, move cleared: M) {
+    let sends = Vec.new<M>()
+    for i in 0..p.entries.len() { sends.push(toggled(i.to_i64())) }
+    pick_list_draw(k, mut v, key, p, sends, cleared)
+}
+
+fn pick_list_draw<M: std.Clone>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, p: buk.Picks, sends: Vec<M>, cleared: M) {
+    let g = v.open_col(key, ui.Box { h: .Fixed { pt: picks_high(p) }, gap: 8.0 })
+    let id = v.scope_id()
+    let field = id.child("search").child("box")
+    let list = id.child("rows").child("list")
+    let s = k.sorted_take(id)
+    if s.count != p.entries.len() || (s.order.len() == 0 && s.sought == "") { s.sort(p) }
+    let new = search_draw(k, mut v, "search", buk.Search { text: s.sought.clone(), on: p.on, wide: true, below: if s.order.len() > 0 { list } else { ui.NO_KEY } })
+    if new is .Some(text) {
+        s.sought = move text
+        s.sort(p)
+        k.row_at.with { mut r => r = .Some(buk.Slide { id: list.child("content"), to: 0.0, glide: false }) }
+    }
+    let rows = v.open_stack("rows", ui.Box { h: .Fill })
+    if s.order.len() == 0 {
+        v.row("none", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            words(mut v, "text", k.texts.nothing_found, .Text, buk.TEXT_BODY, k.t.soft)
+            v.describe_live_polite()
+        }
+    } else { pick_rows(k, mut v, id, list, field, p, s, sends) }
+    v.end(move rows)
+    let n = p.chosen()
+    v.row("under", ui.Box { h: .Fixed { pt: 32.0 }, align: .Center, pad: ui.Insets { left: 12.0, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+        words_cut(mut v, "text", if n > 0 { std.text.replace(k.texts.chosen, "{}", "$n") } else { k.texts.none_chosen.clone() }, .Text, buk.TEXT_LABEL, k.t.soft)
+        v.describe_live_polite()
+        // It is off after that, and what is off has no focus.
+        button_sends(k, mut v, "clear", buk.Button { text: k.texts.clear.clone(), kind: .Quiet, on: p.on, disabled: n == 0 }, .Both { m: cleared.clone(), e: .To { id: list } })
+    }
+    k.sorted_put(id, move s)
+    v.end(move g)
+    v.describe_click_label(p.name)
+}
+
+priv fn pick_rows<M: std.Clone>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, id: ui.Id, me: ui.Id, field: ui.Id, p: buk.Picks, s: buk.Sorted, sends: Vec<M>) {
+    let l = buk.List { name: p.name.clone(), count: s.order.len(), row_height: PICK_ROW, current: s.at, on: p.on, above: field, checks: true }
+    let g = v.open_stack("list", ui.Box { h: .Fill })
+    let now = list_now(k, me, "", l, { _ => false })
+    let bar = k.area(now.area, 0.0)
+    let content = list_open(k, mut v, l, now, bar)
+    let width = k.size_of(me, ui.Size { w: 280.0, h: 0.0 }).w - 24.0 - 30.0 - if bar.most > 0.0 { 14.0 } else { 0.0 }
+    for i in now.first..now.last {
+        let n = s.order[i.to_u64()]
+        let e = p.entries[n]
+        let cut = std.f32.ceil(v.measure_text(e.text, buk.font(.Strong, buk.TEXT_BODY))) > width + 0.5
+        let what = buk.ListRow { name: e.text.clone(), tip: if cut { e.text.clone() } else { "" }, checked: e.checked }
+        let (look, outer, inner) = row_open(k, mut v, l, now, i, what, .Both { m: sends[n].clone(), e: .PickAt { id, at: i } })
+        pick_check(k, mut v, e.checked, p.on)
+        words_cut(mut v, "text", e.text, .Strong, buk.TEXT_BODY, k.t.ink)
+        row_close(mut v, l, move outer, move inner, look, what)
+    }
+    list_close(k, mut v, l, now, move content, bar)
+    v.end(move g)
+    let page = std.num.max(1i64, std.f32.floor(bar.view / PICK_ROW).to_i64() - 1)
+    let last = now.count - 1
+    let ways: [(ui.KeyIn, i64); 6] = [(.Up, now.at - 1), (.Down, std.num.min(last, now.at + 1)), (.PageUp, std.num.max(0i64, now.at - page)), (.PageDown, std.num.min(last, now.at + page)), (.Home, 0), (.End, last)]
+    for w in 0u64..6 {
+        let (code, to) = ways[w]
+        v.on_key(code, ui.Mods {}, if to < 0 { .Kit(.Focus { id: field }) } else { .Kit(.PickTo { id, list: me, at: to }) })
+    }
+    if now.at >= 0 {
+        v.on_key(.Enter, ui.Mods {}, .App(sends[s.order[now.at.to_u64()]].clone()))
+        v.on_key(.Space, ui.Mods {}, .App(sends[s.order[now.at.to_u64()]].clone()))
+    }
+    if s.sought != "" { v.on_key(.Escape, ui.Mods {}, .Kit(.PickAll { id })) }
+}
+
+priv fn pick_check<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, on: bool, ground: buk.Ground) {
+    let t = k.t
+    let there = v.spring("check-on", if on { 1.0 } else { 0.0 }, buk.FAST)
+    let rest = (match ground { .Page => t.page, .Sheet => t.sheet, .Pop => t.pop }).mix_srgb(t.soft, 0.32)
+    let style = v.style(ui.Style { bg: .Some(rest.mix_srgb(t.ink, there)), radius: 5.0 })
+    v.row("check", ui.Box { w: .Fixed { pt: 18.0 }, h: .Fixed { pt: 18.0 }, align: .Center, justify: .Center, style }) { mut v =>
+        if on { icon(mut v, "icon", .Check, 14.0, t.on_ink, .Box) }
+    }
+}
+
+fn Kit.sorted_take<M>(k: buk.Kit<M>, id: ui.Id) -> buk.Sorted { k.sorted.with { mut m => m.remove(id) } ?? buk.Sorted {} }
+fn Kit.sorted_put<M>(k: buk.Kit<M>, id: ui.Id, move s: buk.Sorted) { k.sorted.with { mut m => { let _ = m.insert(id, move s) } } }
+
+/// After a frame: a pick list that is gone starts anew the next time.
+fn Kit.mind_picks<M>(k: buk.Kit<M>, w: ui.Scene<buk.Msg<M>>) {
+    let ids = Vec.new<ui.Id>()
+    k.sorted.with { mut m => for x in m.keys_view()[0..] { ids.push(x) } }
+    for i in 0..ids.len() { if w.rect_of(ids[i]) is .None { let _ = k.sorted_take(ids[i]) } }
+}
+
+/// A button that says what is chosen ("English, French and 3 more") and opens a pick list.
+pub struct PickButton {
+    picks: buk.Picks = buk.Picks {}
+    /// What it says when nothing is chosen; "": "None".
+    none: str = ""
+    small: bool = false
+    disabled: bool = false
+}
+
+@inline
+pub fn pick_button<M: std.Clone + std.Storable>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, move b: buk.PickButton, toggled: |i64| -> M, move cleared: M) {
+    let id = v.scope_id().child(key)
+    pick_button_face(k, mut v, key, id, b)
+    if k.is_open(id) {
+        let sends = Vec.new<M>()
+        for i in 0..b.picks.entries.len() { sends.push(toggled(i.to_i64())) }
+        let buk.PickButton { picks, .. } = move b
+        k.hold(buk.Held { owner: id, inside: .Picks { p: move picks, sends: move sends, cleared: move cleared } })
+    }
+}
+
+fn pick_button_face<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, id: ui.Id, b: buk.PickButton) {
+    let said = b.picks.said(k.texts)
+    let text = if said != "" { move said } else if b.none != "" { b.none.clone() } else { k.texts.none.clone() }
+    let cut: buk.Cut = .Title
+    let size: f32 = if b.small { buk.TEXT_SMALL } else { buk.TEXT_BODY }
+    let wide = std.f32.ceil(v.measure_text(text, buk.font(cut, size))) + (if b.small { 24.0 } else { 34.0 }) + 26.0
+    let face = buk.Button { text: text.clone(), icon_after: .ChevronDown, small: b.small, on: b.picks.on, open: k.is_open(id), tip: if wide > 280.0 { text.clone() } else { "" }, disabled: b.disabled, most: 280.0 }
+    button_sends(k, mut v, key, face, .Kit(.Open { id }))
+    v.describe_click_label("${b.picks.name}: $text")
+    v.describe(if b.disabled { ui.DISABLED } else if k.is_open(id) { ui.EXPANDED } else { 0 }, "")
+}
+
+/// The pick list that a button opened.
+fn picks_card<M: std.Clone>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, o: buk.Open, p: buk.Picks, sends: Vec<M>, cleared: M) {
+    let q = buk.Picks { name: p.name.clone(), on: .Pop, entries: Vec.new<buk.Pick>() }
+    for i in 0..p.entries.len() { q.entries.push(buk.Pick { text: p.entries[i].text.clone(), checked: p.entries[i].checked }) }
+    let h = std.num.min(k.size.h - 16.0, picks_high(q) + 20.0)
+    let (x, y) = hang(k.size, o.at, o.apart, 300.0, h, false)
+    float_card(k, mut v, x, y, 300.0, h) { mut v =>
+        let g = v.open_col("in", ui.Box { h: .Fill, pad: ui.Insets.all(10.0) })
+        let first = v.scope_id().child("picks").child("search").child("box")
+        k.first.with { mut f => f = first }
+        pick_list_draw(k, mut v, "picks", q, sends, cleared)
+        v.end(move g)
+    }
+}

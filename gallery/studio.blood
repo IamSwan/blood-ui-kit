@@ -45,7 +45,7 @@ fn Studio.rest(mut x: Studio, ms: u64) needs { ui.WindowHost } {
 }
 
 fn Studio.frame(mut x: Studio) needs { ui.WindowHost } {
-    buk.picture(x.s, x.k, mut x.w, mut x.sh, view)
+    buk.picture(x.s, mut x.k, mut x.w, mut x.sh, view)
 }
 
 fn Studio.key(mut x: Studio, key: ui.KeyIn, mods: ui.Mods = ui.Mods {}) needs { ui.WindowHost } {
