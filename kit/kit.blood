@@ -5,8 +5,8 @@ namespace buk
 @derive(Copy)
 pub enum Msg<M> {
     App(M)
-    /// The same, and what is open closes.
-    Pick(M)
+    /// The same, after something the kit does.
+    Both { m: M, e: buk.Event }
     Kit(buk.Event)
 }
 
@@ -23,7 +23,11 @@ pub enum Event {
     /// The menu of a control opens under the pointer, or at the whole control for the keys.
     Context { id: ui.Id, x: f32, y: f32 }
     MenuKey { id: ui.Id }
+    RowMenu { id: ui.Id, area: ui.Id, top: f32, high: f32 }
     Shut
+    /// The focus goes to a list, and a row of it into view: what scrolls, where the row begins, how high it is, and how
+    /// much above it shall be seen with it.
+    Row { list: ui.Id, area: ui.Id, top: f32, high: f32, over: f32 }
     /// The focus goes to a card of a group.
     Card { row: ui.Id, i: i64 }
     /// A button of the window.
@@ -47,6 +51,8 @@ struct Note {
     row: ui.Id = ui.NO_KEY
     /// The place it has among the cards of `row`, or -1.
     place: i64 = -1
+    /// The focus that a click gives it goes on to `row`: the row of a list.
+    lead: bool = false
 }
 
 /// A tooltip on show.
@@ -124,6 +130,14 @@ pub linear struct Kit<M> {
     at_caret: std.sync.Mutex<Option<(ui.Id, ui.Rect)>>
     areas: std.sync.Mutex<Map<ui.Id, buk.Area>>
     slide: Option<buk.Slide> = .None
+    /// What each list had in the last frame, the row an app wants to see, and where that is.
+    lists: std.sync.Mutex<Map<ui.Id, buk.ListWas>>
+    row_wish: Option<(str, i64)> = .None
+    row_at: std.sync.Mutex<Option<buk.Slide>>
+    /// The menu of a row that comes into view first.
+    menu_wish: Option<(ui.Id, u8)> = .None
+    /// The list the focus is in: that takes it when the row with it goes.
+    home: ui.Id = ui.NO_KEY
     /// Where on the thumb of a bar the pointer holds it.
     grab: f32 = 0.0
     ime: ui.ImeCursor = ui.ImeCursor.inactive()
@@ -151,17 +165,21 @@ pub fn Kit.new<M: std.Portable>(dark: bool, still: bool, width: f32, height: f32
         paste: std.sync.Mutex.new(false)
         at_caret: std.sync.Mutex.new(Option<(ui.Id, ui.Rect)>.None)
         areas: std.sync.Mutex.new(Map.new<ui.Id, buk.Area>())
+        lists: std.sync.Mutex.new(Map.new<ui.Id, buk.ListWas>())
+        row_at: std.sync.Mutex.new(Option<buk.Slide>.None)
         sizes: std.sync.Mutex.new(Map.new<ui.Id, (ui.Rect, bool)>())
     }
 }
 
 pub fn Kit.close<M>(move k: buk.Kit<M>) {
-    let buk.Kit { notes, moves, held, typed, clip, paste, at_caret, sizes, areas, first, row_now, asked_now, docked, .. } = move k
+    let buk.Kit { notes, moves, held, typed, clip, paste, at_caret, sizes, areas, first, row_now, asked_now, docked, lists, row_at, .. } = move k
     let _ = std.sync.Mutex.into_inner(move notes)
     let _ = std.sync.Mutex.into_inner(move held)
     let _ = std.sync.Mutex.into_inner(move moves)
     let _ = std.sync.Mutex.into_inner(move asked_now)
     let _ = std.sync.Mutex.into_inner(move docked)
+    let _ = std.sync.Mutex.into_inner(move lists)
+    let _ = std.sync.Mutex.into_inner(move row_at)
     let _ = std.sync.Mutex.into_inner(move first)
     let _ = std.sync.Mutex.into_inner(move row_now)
     let _ = std.sync.Mutex.into_inner(move typed)
@@ -177,13 +195,13 @@ pub fn Kit.close<M>(move k: buk.Kit<M>) {
 pub fn Kit.ringed<M>(k: buk.Kit<M>, id: ui.Id) -> bool { k.by_key && k.focus == id }
 
 /// Remembers what `draw` says about a control. A frame may be drawn in parts, so nothing is forgotten here.
-fn Kit.note<M>(k: buk.Kit<M>, id: ui.Id, tip: str, skip: bool, row: ui.Id = ui.NO_KEY, place: i64 = -1) {
+fn Kit.note<M>(k: buk.Kit<M>, id: ui.Id, tip: str, skip: bool, row: ui.Id = ui.NO_KEY, place: i64 = -1, lead: bool = false) {
     k.notes.with { mut m =>
         if m.get_view(id) is .Some(n) {
-            if n.skip == skip && n.tip == tip && n.row == row && n.place == place { return }
+            if n.skip == skip && n.tip == tip && n.row == row && n.place == place && n.lead == lead { return }
         } else if !skip && tip == "" && row.is_none() { return }
-        let _ = m.insert(id, buk.Note { tip: tip.clone(), skip, row, place })
-        if place >= 0 { let _ = m.insert(row.child("#$place"), buk.Note { row: id }) }
+        let _ = m.insert(id, buk.Note { tip: tip.clone(), skip, row, place, lead })
+        if place >= 0 && !lead { let _ = m.insert(row.child("#$place"), buk.Note { row: id }) }
     }
 }
 

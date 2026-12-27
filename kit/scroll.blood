@@ -59,7 +59,7 @@ struct Slide { id: ui.Id, to: f32, glide: bool }
 
 /// What the kit knows about a scroll area from the last frame.
 @derive(Copy, Eq)
-struct Area { down: f32 = 0.0, view: f32 = 0.0, most: f32 = 0.0, above: f32 = 8.0, right: f32 = 0.0 }
+struct Area { down: f32 = 0.0, view: f32 = 0.0, most: f32 = 0.0, above: f32 = 8.0, right: f32 = 0.0, there: bool = false, keep: bool = false }
 
 /// How a scroll area looks.
 @derive(Copy)
@@ -72,6 +72,8 @@ pub struct Scroll {
     gap: f32 = 0.0
     /// As high as its content, up to this; 0: as high as the room there is.
     most: f32 = 0.0
+    /// The place the user scrolled to is kept for the next visit.
+    keep: bool = false
 }
 
 /// Content that scrolls down. The wheel scrolls it, and a control that Tab or an arrow leads to comes into view.
@@ -83,16 +85,22 @@ pub fn scroll<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, s: buk.Scr
     body(mut v)
     v.end(move inner)
     let a = k.area(id, s.above)
+    k.keep(id, s.keep)
     thin_bar(k, mut v, id, a.view, a.view + a.most, a.down, if s.on is .Pop { k.t.pop_tone } else { k.t.tone_2 })
     v.end(move g)
 }
 
 fn Kit.area<M>(k: buk.Kit<M>, id: ui.Id, above: f32) -> buk.Area {
     k.areas.with { mut m =>
-        let a = if m.get_view(id) is .Some(o) { buk.Area { down: o.down, view: o.view, most: o.most, above, right: o.right } } else { buk.Area { above } }
+        let a = if m.get_view(id) is .Some(o) { buk.Area { down: o.down, view: o.view, most: o.most, above, right: o.right, there: o.there, keep: o.keep } } else { buk.Area { above } }
         let _ = m.insert(id, a)
         a
     }
+}
+
+/// Whether an area comes back at the place it had, when it was gone.
+fn Kit.keep<M>(k: buk.Kit<M>, id: ui.Id, keep: bool) {
+    k.areas.with { mut m => if m.get_cloned(id) is .Some(a) { if a.keep != keep { let _ = m.insert(id, buk.Area { keep, ..a }) } } }
 }
 
 /// After a frame: how far each area is, the move somebody asked for, and the focus that a key put out of view.
@@ -100,11 +108,18 @@ fn Kit.mind_areas<M>(mut k: buk.Kit<M>, mut w: ui.Scene<buk.Msg<M>>, focused: bo
     let changed = false
     let ids = Vec.new<ui.Id>()
     k.areas.with { mut m => for x in m.keys_view()[0..] { ids.push(x) } }
+    let row = k.row_at.with { mut r => std.mem.replace(mut r, .None) }
+    if row is .Some(_) { k.slide = row }
+    if k.row_wish is .Some(_) { if row is .Some(_) { k.row_wish = .None } }
     for i in 0..ids.len() {
         let id = ids[i]
         let range = w.scroll_range_for(id.bits)
-        let .Some(r) = range else { continue }
         let old = k.areas.with { mut m => m.get_cloned(id) ?? buk.Area {} }
+        let .Some(r) = range else {
+            if old.there { k.areas.with { mut m => { let _ = m.insert(id, buk.Area { there: false, ..old }) } } }
+            continue
+        }
+        if !old.there { k.slide = .Some(buk.Slide { id, to: if old.keep { old.down } else { 0.0 }, glide: false }) }
         if focused && k.by_key { if k.to_view(w, id, old, r.height, r.most) is .Some(to) { k.slide = .Some(buk.Slide { id, to, glide: !k.t.still }) } }
         if k.slide is .Some(s) { if s.id == id {
             k.slide = .None
@@ -114,7 +129,7 @@ fn Kit.mind_areas<M>(mut k: buk.Kit<M>, mut w: ui.Scene<buk.Msg<M>>, focused: bo
             if s.glide && to != from.x { glide(mut w, id, from.x, to, r.most) }
             changed = true
         } }
-        let now = buk.Area { down: w.eph.scroll_at(id, w.now_ns).x, view: r.height, most: r.most, above: old.above, right: 0.0 }
+        let now = buk.Area { down: w.eph.scroll_at(id, w.now_ns).x, view: r.height, most: r.most, above: old.above, right: 0.0, there: true, keep: old.keep }
         if now != old {
             k.areas.with { mut m => { let _ = m.insert(id, now) } }
             changed = true

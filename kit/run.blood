@@ -44,15 +44,26 @@ priv fn Kit.take<M>(mut k: buk.Kit<M>, w: ui.Scene<buk.Msg<M>>, e: buk.Event) {
             k.shut()
             if !was { if w.rect_of(id) is .Some(at) { k.open = .Some(buk.Open { id, at, apart: 6.0 }) } }
         }
-        .MenuKey { id } => if w.rect_of(id) is .Some(at) {
+        .MenuKey { id } => {
             k.by_key = true
-            k.open = .Some(buk.Open { id, at, apart: 6.0 })
+            k.menu_wish = .Some((id, 0))
         }
+        .RowMenu { id, area, top, high } => {
+            k.by_key = true
+            k.row_to(area, top, high, 0.0)
+            k.menu_wish = .Some((id, 3))
+        }
+
         .Context { id, x, y } => {
             k.by_key = false
             k.open = .Some(buk.Open { id, at: ui.Rect { x, y, w: 0.0, h: 0.0 }, apart: 0.0 })
         }
         .Shut => k.shut()
+        .Row { list, area, top, high, over } => {
+            k.by_key = true
+            k.wants = .Some(list)
+            k.row_to(area, top, high, over)
+        }
         .Card { row, i } => {
             k.by_key = true
             k.called = .Some((row, i, 4))
@@ -88,10 +99,11 @@ fn answer<S, M: std.Clone + std.Storable>(
     let sink = ui.dispatch_prepare(mut w)
     match move msg {
         .App(m) => update(mut s, mut k, move m, mut sink)
-        .Pick(m) => {
-            k.shut()
+        .Both { m, e } => {
+            k.take(w, e)
             update(mut s, mut k, move m, mut sink)
         }
+
         .Kit(e) => asked = .Some(e)
     }
     ui.dispatch_commit(mut w, move sink)
@@ -226,6 +238,12 @@ priv fn Kit.patience<M>(k: buk.Kit<M>, w: ui.Scene<buk.Msg<M>>) -> u64 {
 /// After input: moves the focus where the kit or the app wants it, and minds the tooltip.
 pub fn Kit.settle<M: std.Clone + std.Storable>(mut k: buk.Kit<M>, mut w: ui.Scene<buk.Msg<M>>) {
     let changed = k.mind_open(w)
+    if k.menu_wish is .Some((id, wait)) {
+        k.menu_wish = .None
+        if wait > 0 { k.menu_wish = .Some((id, wait - 1)) }
+        else if w.rect_of(id) is .Some(at) { k.open = .Some(buk.Open { id, at, apart: 6.0 }) }
+        changed = true
+    }
     if k.mind_dialogs(mut w) { changed = true }
     if k.mind_toast(w.now_ns) { changed = true }
     if k.tab is .Some(back) {
@@ -249,6 +267,7 @@ pub fn Kit.settle<M: std.Clone + std.Storable>(mut k: buk.Kit<M>, mut w: ui.Scen
         k.focus_to(mut w, id)
         changed = true
     }
+    if k.led(mut w) { changed = true }
     if w.eph.pointer_focus && k.by_key {
         k.by_key = false
         changed = true
@@ -276,7 +295,7 @@ pub fn Kit.settle<M: std.Clone + std.Storable>(mut k: buk.Kit<M>, mut w: ui.Scen
     if changed { w.invalidate() }
 }
 
-priv fn Kit.focus_to<M>(k: buk.Kit<M>, mut w: ui.Scene<buk.Msg<M>>, id: ui.Id) {
+fn Kit.focus_to<M>(k: buk.Kit<M>, mut w: ui.Scene<buk.Msg<M>>, id: ui.Id) {
     let _ = ui.focus_button(mut w.eph, id)
     let _ = ui.engine.place_field_focus(mut w, id)
 }

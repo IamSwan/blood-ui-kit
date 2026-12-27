@@ -1,0 +1,106 @@
+/// Keys: their names as on the keyboard, and a field to set a combination of them.
+namespace buk
+
+/// The name of a key, as on the key, in a line of text.
+pub fn key_cap<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, text: str, on: buk.Ground = .Page) {
+    cap(mut v, key, text, ground_of(k.t, on), k.t.ink)
+}
+
+priv fn cap<M>(mut v: ui.View<buk.Msg<M>>, key: str, text: str, fill: ui.Color, ink: ui.Color) {
+    let s = v.style(ui.Style { bg: .Some(fill), radius: 6.0 })
+    v.row(key, ui.Box { w: .Hug, h: .Fixed { pt: 24.0 }, min_w: 24.0, align: .Center, justify: .Center, style: s, pad: ui.Insets.xy(7.0, 0.0) }) { mut v =>
+        words(mut v, "text", text, .Strong, buk.TEXT_LABEL, ink)
+    }
+}
+
+/// A combination of keys to set. A click, Enter or Space begins; Escape, Tab or a click elsewhere ends. While it waits
+/// it keeps every key but Tab from the screen, and `heard` gets them.
+pub struct KeyField<M> {
+    /// The keys as they are set, by their names: "Ctrl", "Shift", "Space".
+    keys: Vec<str> = []
+    /// It waits for new ones: the app keeps this, from `begin` to the new keys or `end`.
+    waiting: bool = false
+    /// Those pressed now, while it waits.
+    pressed: Vec<str> = []
+    name: str = ""
+    /// Without keys; "": "Not set".
+    hint: str = ""
+    waiting_hint: str = ""
+    error: str = ""
+    tall: bool = false
+    on: buk.Ground = .Page
+    disabled: bool = false
+    begin: Option<M> = .None
+    /// It ended by itself, without new keys.
+    end: Option<M> = .None
+    /// The cross at the right was pressed: empty `keys`.
+    clear: Option<M> = .None
+}
+
+/// A key that went down or up in a field that waits.
+pub struct Heard {
+    pub key: ui.KeyIn
+    pub mods: ui.Mods
+    pub down: bool
+    pub repeat: bool
+}
+
+pub fn key_field<M: std.Clone>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, f: buk.KeyField<M>, heard: |buk.Heard| -> Option<M>) {
+    let g = v.open_col(key, ui.Box { gap: 6.0 })
+    key_box(k, mut v, f)
+    if f.waiting && !f.disabled {
+        v.on_input { move e =>
+            match e.kind {
+                .Key { key: pressed, repeat } => {
+                    if pressed is .Escape { if repeat { .Take } else if f.end is .Some(m) { .Send(.App(m.clone())) } else { .Take } }
+                    else if pressed is .Tab && !e.mods.ctrl && !e.mods.opt { .Pass }
+                    else if heard(buk.Heard { key: pressed, mods: e.mods, down: true, repeat }) is .Some(m) { .Send(.App(move m)) }
+                    else { .Take }
+                }
+                .KeyUp { key: gone } => if heard(buk.Heard { key: gone, mods: e.mods, down: false, repeat: false }) is .Some(m) { .Send(.App(move m)) } else { .Take }
+                .Text { .. } => .Take
+                .Blur => if f.end is .Some(m) { .Send(.App(m.clone())) } else { .Pass }
+                _ => .Pass
+            }
+        }
+    }
+    if f.error != "" { field_line(k, mut v, "", f.error, .None, !f.disabled) }
+    v.end(move g)
+}
+
+priv fn key_box<M: std.Clone>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, f: buk.KeyField<M>) {
+    let t = k.t
+    let id = v.scope_id().child("box")
+    let caps = if f.waiting { f.pressed.len() } else { f.keys.len() }
+    let lit = lit(mut v, "box", !f.disabled && !f.waiting, false)
+    let high: f32 = if f.tall { 44.0 } else { 40.0 }
+    let rest = ground_of(t, f.on)
+    let hint = if f.hint == "" { k.texts.not_set.clone() } else { f.hint.clone() }
+    let wait = if f.waiting_hint == "" { k.texts.press_keys.clone() } else { f.waiting_hint.clone() }
+    let said = if f.waiting { wait.clone() } else if f.keys.len() == 0 { hint.clone() } else { std.text.join(f.keys, " + ") }
+    let name = "${f.name}: $said${if f.error != "" { ". ${f.error}" } else { "" }}"
+    let style = v.style(ui.Style { bg: .Some(rest.mix_srgb(t.tone_2, lit)), radius: buk.RADIUS_CARD, opacity: if f.disabled { t.dim(0.45) } else { 1.0 } })
+    let clears = f.keys.len() > 0 && !f.waiting && !f.disabled && f.clear is .Some(_)
+    let g = v.open_row("box", ui.Box {
+        h: .Fixed { pt: high }, gap: 4.0, align: .Center, style
+        pad: ui.Insets { left: if caps > 0 { 8.0 } else { 14.0 }, top: 0.0, right: (high - 32.0) / 2.0, bottom: 0.0 }
+    })
+    k.note(id, "", f.disabled)
+    if !f.disabled {
+        if f.begin is .Some(m) { if f.waiting { v.on_click(.Kit(.Nothing)) } else { v.on_click(.App(m.clone())) } }
+    }
+    v.describe_click_label(name)
+    if f.waiting { ring_on(k, mut v, buk.RADIUS_CARD, 0.0, t.ink) } else { ring(k, mut v, id, buk.RADIUS_CARD, 0.0, t.ink) }
+    // Two steps over what it lies on, where that is lit itself.
+    let fill = if f.on is .Pop && t.dark { t.lifted_2 } else { t.lifted.mix_srgb(t.lifted_2, lit) }
+    for i in 0..caps { cap(mut v, "cap$i", if f.waiting { f.pressed[i] } else { f.keys[i] }, fill, t.ink) }
+    if caps == 0 { words_cut(mut v, "text", if f.waiting { wait } else { hint }, .Text, buk.TEXT_BODY, if f.waiting { t.ink } else { t.soft }) }
+    else { v.spacer("room", .Fill, .Fixed { pt: 1.0 }) }
+    if clears {
+        if f.clear is .Some(m) {
+            button_sends(k, mut v, "clear", buk.Button { icon: .Close, tip: k.texts.clear.clone(), kind: .Quiet, small: true, on: .Sheet }, .Both { m: m.clone(), e: .Focus { id } })
+        }
+    }
+    v.end(move g)
+    if f.disabled { v.describe(ui.DISABLED, "") }
+}

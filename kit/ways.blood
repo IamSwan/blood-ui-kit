@@ -1,0 +1,111 @@
+/// Cards in words, for a choice that a short word can't explain.
+namespace buk
+
+pub struct Way {
+    icon: buk.Icon = .None
+    title: str = ""
+    /// 2 to 4 lines.
+    text: str = ""
+    /// A word at the upper right.
+    badge: str = ""
+    disabled: bool = false
+    /// Why it is disabled.
+    tip: str = ""
+}
+
+/// Cards in words, one of them chosen (-1: none): an icon, a title and what it means. 2 to 4 beside each other by the
+/// width; those of a row are equally high. One Tab stop; the arrows move past what is disabled, Enter and Space choose.
+pub struct Choices {
+    name: str = ""
+    current: i64 = -1
+    /// The width there is; 0: that of a page.
+    width: f32 = 0.0
+}
+
+pub fn choice_cards<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, c: buk.Choices, cards: [buk.Way], picked: |i64| -> M) {
+    let n = cards.len.to_i64()
+    if n == 0 { return }
+    let width = if c.width > 0.0 { c.width } else { k.size.w - 2.0 * k.t.gutter }
+    let most = std.num.max(2i64, std.num.min(std.num.min(4i64, n), std.f32.floor((width + buk.GAP_CARD) / (200.0 + buk.GAP_CARD)).to_i64()))
+    // No card is left alone in the last row where one column less gives it company.
+    let columns = if most > 2 && n % most == 1 && n % (most - 1) != 1 { most - 1 } else { most }
+    let w = std.f32.floor((width - (columns - 1).to_f32() * buk.GAP_CARD) / columns.to_f32())
+    let grid = v.open_col(key, ui.Box { gap: buk.GAP_CARD })
+    let row_id = v.last_id()
+    // With the chosen one disabled every card is a Tab stop: the group would be out of reach.
+    let stop = std.num.max(0i64, c.current)
+    let all = stop >= n || cards[stop.to_u64()].disabled
+    if k.stops.get_view(row_id) is .Some(id) {
+        if c.current < 0 { for i in 0..n { if row_id.child("#$i") == id { stop = i } } }
+    }
+    let rows = (n + columns - 1) / columns
+    for r in 0..rows {
+        let high: f32 = 0.0
+        for i in r * columns..std.num.min(n, (r + 1) * columns) { high = std.num.max(high, way_high(mut v, cards[i.to_u64()], w)) }
+        let line = v.open_row_at("row", r.to_u64(), ui.Box { gap: buk.GAP_CARD })
+        for i in r * columns..std.num.min(n, (r + 1) * columns) {
+            way(k, mut v, row_id, i, cards[i.to_u64()], i == c.current, !all && i != stop, w, high, picked(i))
+            let ways: [(ui.KeyIn, i64, i64); 6] = [(.Left, i - 1, -1), (.Right, i + 1, 1), (.Up, i - columns, 0 - columns), (.Down, i + columns, columns), (.Home, 0, 1), (.End, n - 1, -1)]
+            for m in 0u64..6 {
+                let (code, from, by) = ways[m]
+                let to = from
+                while to >= 0 && to < n { if cards[to.to_u64()].disabled { to += by } else { break } }
+                v.on_key(code, ui.Mods {}, if to >= 0 && to < n { .Kit(.Card { row: row_id, i: to }) } else { .Kit(.Nothing) })
+            }
+        }
+        v.end(move line)
+    }
+    v.end(move grid)
+    v.describe_click_label(c.name)
+}
+
+priv fn way_high<M>(mut v: ui.View<buk.Msg<M>>, c: buk.Way, w: f32) -> f32 {
+    let h: f32 = 32.0
+    if c.icon is .None { if c.badge != "" { h += 34.0 } } else { h += 34.0 }
+    h += lay(mut v, c.title, buk.font(.H3, buk.TEXT_H3), w - 56.0, true).len().to_f32() * line(buk.TEXT_H3)
+    if c.text != "" { h += 4.0 + lay(mut v, c.text, buk.font(.Text, buk.TEXT_SMALL), w - 32.0, true).len().to_f32() * line(buk.TEXT_SMALL) }
+    h
+}
+
+priv fn way<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, group: ui.Id, i: i64, c: buk.Way, chosen: bool, skip: bool, w: f32, high: f32, move msg: M) {
+    let t = k.t
+    let key = "way$i"
+    let id = v.scope_id().child(key)
+    let lit = lit(mut v, key, !c.disabled, false)
+    let style = v.style(ui.Style { bg: .Some(t.tone.mix_srgb(t.tone_2, lit)), radius: buk.RADIUS_CARD, opacity: if c.disabled { t.dim(0.45) } else { 1.0 } })
+    let said = Vec.new<str>()
+    said.push(c.title.clone())
+    if c.text != "" { said.push(c.text.clone()) }
+    if c.badge != "" { said.push(c.badge.clone()) }
+    if c.tip != "" { said.push(c.tip.clone()) }
+    let g = v.open_col(key, ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: high }, style, pad: ui.Insets.all(16.0) })
+    k.note(id, c.tip, skip || c.disabled, group, i)
+    if !c.disabled { v.on_click(.App(move msg)) }
+    v.describe_click_label(std.text.join(said, ". "))
+    if chosen { chosen_ring(k, mut v, w, high, buk.RADIUS_CARD) }
+    // Inside: the chosen one has its ring outside.
+    ring(k, mut v, id, buk.RADIUS_CARD, -6.0, t.ink)
+    let has_icon = !(c.icon is .None)
+    if has_icon || c.badge != "" {
+        v.row("top", ui.Box { h: .Fixed { pt: 34.0 }, align: .Center, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 10.0 } }) { mut v =>
+            icon(mut v, "icon", c.icon, 22.0, t.ink)
+            v.spacer("room", .Fill, .Fixed { pt: 1.0 })
+            if c.badge != "" { badge(k, mut v, "badge", c.badge, .None) }
+        }
+    }
+    v.row("title", ui.Box { gap: 8.0 }) { mut v =>
+        lines(mut v, "text", c.title, .H3, buk.TEXT_H3, t.ink, w - 56.0)
+        // Its place is always kept, so nothing moves when another one is chosen.
+        if chosen { v.col("check", ui.Box { w: .Fixed { pt: 16.0 }, pad: ui.Insets { left: 0.0, top: 3.0, right: 0.0, bottom: 0.0 } }) { mut v => icon(mut v, "icon", .Check, 16.0, t.ink, .Check) } }
+    }
+    if c.text != "" {
+        v.spacer("space", .Fixed { pt: 1.0 }, .Fixed { pt: 4.0 })
+        lines(mut v, "words", c.text, .Text, buk.TEXT_SMALL, t.soft, w - 32.0)
+    }
+    v.end(move g)
+    v.describe_radio(chosen)
+    if c.disabled {
+        v.describe(ui.DISABLED, "")
+        if c.tip != "" { v.on_input { move _ => .Pass } }
+    }
+}

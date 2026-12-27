@@ -1,0 +1,293 @@
+/// A long list. Rows have one height, and only those near the view exist: 5,000 open as fast as 20.
+namespace buk
+
+pub struct List {
+    name: str = ""
+    /// All rows, the headings too.
+    count: u64 = 0
+    row_height: f32 = 40.0
+    /// The chosen row, -1: none.
+    current: i64 = -1
+    on: buk.Ground = .Page
+    /// The rows have a menu: declare it with `list_menu` right after the list.
+    has_menu: bool = false
+    /// The place the user scrolled to is kept for the next visit.
+    keep: bool = false
+    /// Up on the first row leads here.
+    above: ui.Id = ui.NO_KEY
+    /// The rows carry a check of their own: none shows as the chosen one.
+    checks: bool = false
+}
+
+/// A row of a list, for what stands in it.
+@derive(Copy)
+pub struct RowLook {
+    pub index: i64
+    pub chosen: bool
+    pub hover: bool
+    /// Its colour now.
+    pub fill: ui.Color
+}
+
+/// What a row says beside what stands in it.
+pub struct ListRow {
+    /// For assistive technology; of a heading, its text.
+    name: str = ""
+    /// The whole name when it is cut.
+    tip: str = ""
+    /// Only for a row with a check.
+    checked: bool = false
+}
+
+/// What a list had in the last frame.
+@derive(Copy)
+struct ListWas { count: u64, current: i64, heading: bool = false }
+
+/// What the list works out once for a frame.
+@derive(Copy)
+struct ListNow { id: ui.Id, area: ui.Id, at: i64, first: i64, last: i64, count: i64, high: f32, shift: f32, inner: f32 }
+
+/// The next row from `i` on that is no heading, or -1.
+priv fn next_row(count: i64, i: i64, by: i64, heading: |i64| -> bool) -> i64 {
+    let to = i
+    while to >= 0 && to < count { if heading(to) { to += by } else { return to } }
+    -1
+}
+
+/// One Tab stop: the list has the focus, not its rows. `heading` says which rows are the title of those below; the
+/// arrows, Page Up and Down, Home and End make another row the current one and pass them. `picked` gives the message
+/// for a row, and whether it was pressed (a click, Enter, Space) or an arrow only came by. `row` says what a row is, and
+/// `body` declares what stands in it, side by side. A button in a row takes its own clicks.
+///
+/// Rows that come in above the view do not move it, if `current` moves with its row.
+@inline
+pub fn list<M>(
+    k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, l: buk.List,
+    heading: |i64| -> bool, picked: |i64, bool| -> M, row: |i64| -> buk.ListRow, body: |move buk.RowLook, mut ui.View<buk.Msg<M>>| -> (),
+) {
+    let g = v.open_stack(key, ui.Box { h: .Fill })
+    let now = list_now(k, v.scope_id(), key, l, heading)
+    let bar = k.area(now.area, 0.0)
+    let content = list_open(k, mut v, l, now, bar)
+    for i in now.first..now.last {
+        let what = row(i)
+        if list_heading(k, mut v, l, i, what, heading) { continue }
+        let (look, outer, inner) = row_open(k, mut v, l, now, i, what, picked)
+        body(buk.RowLook { ..look }, mut v)
+        row_close(mut v, l, move outer, move inner, look, what)
+    }
+    list_close(k, mut v, l, now, move content, bar)
+    v.end(move g)
+    list_keys(mut v, l, now, bar, heading, picked)
+}
+
+fn list_now<M>(k: buk.Kit<M>, id: ui.Id, key: str, l: buk.List, heading: |i64| -> bool) -> buk.ListNow {
+    let count = l.count.to_i64()
+    let area = id.child("content")
+    let a = k.area(area, 0.0)
+    let view = if a.view > 0.0 { a.view } else { k.size.h }
+    let at = if l.current >= 0 && l.current < count { l.current } else { next_row(count, 0, 1, heading) }
+    // Rows that came in above: the view goes with them. In this frame they stand higher by as much as the scroll that
+    // follows, so nothing is seen of it.
+    let shift: f32 = 0.0
+    let was = k.lists.with { mut m =>
+        let o = m.get_cloned(id)
+        let _ = m.insert(id, buk.ListWas { count: l.count, current: l.current })
+        o
+    }
+    if was is .Some(o) {
+        let more = count - o.count.to_i64()
+        if more != 0 && o.current >= 0 && l.current - o.current == more && a.down > 0.5 {
+            shift = std.num.max(0.0 - a.down, more.to_f32() * l.row_height)
+            k.row_at.with { mut r => r = .Some(buk.Slide { id: area, to: a.down + shift, glide: false }) }
+        }
+    }
+    if k.row_wish is .Some((name, i)) {
+        if name == key && i >= 0 && i < count {
+            let over: f32 = if i > 0 { if heading(i - 1) { l.row_height } else { 0.0 } } else { 0.0 }
+            let to = to_row(a, i.to_f32() * l.row_height, l.row_height, over)
+            k.row_at.with { mut r => r = .Some(buk.Slide { id: area, to, glide: false }) }
+        }
+    }
+    let down = a.down + shift
+    let more = std.f32.floor(view / l.row_height).to_i64() / 2 + 3
+    let first = std.num.max(0i64, std.f32.floor(down / l.row_height).to_i64() - more)
+    let last = std.num.min(count, std.f32.floor((down + view) / l.row_height).to_i64() + 1 + more)
+    buk.ListNow { id, area, at, first: std.num.min(first, count), last: std.num.max(last, std.num.min(first, count)), count, high: l.row_height, shift, inner: 0.0 }
+}
+
+/// Where a list scrolls so that a row is whole in view, `over` points above it too when there is room.
+fn to_row(a: buk.Area, top: f32, high: f32, over: f32) -> f32 {
+    let down = a.down
+    if top - over < down { down = top - over }
+    if top + high > down + a.view { down = top + high - a.view }
+    if top < down { down = top }
+    down
+}
+
+fn Kit.row_to<M>(mut k: buk.Kit<M>, area: ui.Id, top: f32, high: f32, over: f32) {
+    let a = k.areas.with { mut m => m.get_cloned(area) ?? buk.Area {} }
+    let to = to_row(a, top, high, over)
+    if to != a.down { k.slide = .Some(buk.Slide { id: area, to, glide: false }) }
+}
+
+/// Brings a row of the list that was declared with `key` into view, with the heading right above it.
+pub fn Kit.reveal_row<M>(mut k: buk.Kit<M>, key: str, row: i64) { k.row_wish = .Some((key.clone(), row)) }
+
+fn list_open<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, l: buk.List, now: buk.ListNow, a: buk.Area) -> ui.Group {
+    k.note(now.id, "", l.count == 0 && now.at < 0)
+    v.on_click(.Kit(.Nothing))
+    v.describe_click_label(l.name)
+    k.keep(now.area, l.keep)
+    // The rows end before the bar.
+    let right: f32 = if a.most > 0.0 { 14.0 } else { 0.0 }
+    let g = v.open_scroll("content", ui.Box { h: .Fill, pad: ui.Insets { left: 0.0, top: 0.0, right, bottom: 0.0 } })
+    let before = std.num.max(0.0, now.first.to_f32() * now.high - now.shift)
+    if before > 0.0 { v.spacer("before", .Fixed { pt: 1.0 }, .Fixed { pt: before }) }
+    g
+}
+
+fn list_close<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, l: buk.List, now: buk.ListNow, move g: ui.Group, a: buk.Area) {
+    let after = (now.count - now.last).to_f32() * now.high + now.shift
+    if after > 0.0 { v.spacer("after", .Fixed { pt: 1.0 }, .Fixed { pt: after }) }
+    v.end(move g)
+    thin_bar(k, mut v, now.area, a.view, a.view + a.most, a.down, if l.on is .Pop { k.t.pop_tone } else { k.t.tone_2 })
+}
+
+fn list_heading<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, l: buk.List, i: i64, r: buk.ListRow, heading: |i64| -> bool) -> bool {
+    if !heading(i) { return false }
+    v.row_at("head", i.to_u64(), ui.Box { h: .Fixed { pt: l.row_height }, align: .End, pad: ui.Insets { left: 12.0, top: 0.0, right: 12.0, bottom: 8.0 } }) { mut v =>
+        words_cut(mut v, "text", r.name, .Strong, buk.TEXT_LABEL, k.t.soft)
+    }
+    true
+}
+
+fn row_open<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, l: buk.List, now: buk.ListNow, i: i64, r: buk.ListRow, picked: |i64, bool| -> M) -> (buk.RowLook, ui.Group, ui.Group) {
+    let t = k.t
+    let chosen = !l.checks && i == l.current
+    let key = "r$i"
+    let id = v.scope_id().child(key)
+    let hover = v.hover_within(id) || k.is_open(id)
+    let ground = match l.on { .Page => t.page, .Sheet => t.sheet, .Pop => t.pop }
+    let to = if l.on is .Pop { if chosen && hover { t.tone_2 } else if chosen || hover { t.pop_tone } else { t.pop } }
+        else if chosen { if hover { t.tone_2 } else { t.tone } }
+        else if hover { ground.mix_srgb(t.tone, 0.55) } else { ground }
+    let lit = v.spring("$key-lit", if hover { 1.0 } else { 0.0 }, buk.FAST)
+    let rest = if chosen { if l.on is .Pop { t.pop_tone } else { t.tone } } else { ground }
+    let over = if hover { to } else if l.on is .Pop { if chosen { t.tone_2 } else { t.pop_tone } } else if chosen { t.tone_2 } else { ground.mix_srgb(t.tone, 0.55) }
+    let fill = rest.mix_srgb(over, lit)
+    let outer = v.open_row(key, ui.Box { h: .Fixed { pt: l.row_height }, pad: ui.Insets.xy(0.0, 1.0) })
+    k.note(id, if k.is_open(id) { "" } else { r.tip }, true, now.id, i, true)
+    v.on_click(.App(picked(i, true)))
+    v.describe_click_label(r.name)
+    // 2 points between the fills of two rows.
+    let style = v.style(ui.Style { bg: .Some(fill), radius: buk.RADIUS_CARD })
+    let inner = v.open_row("in", ui.Box { h: .Fill, gap: 12.0, align: .Center, style, pad: ui.Insets.xy(12.0, 0.0) })
+    if (k.ringed(now.id) && i == now.at) || (k.by_key && k.is_open(id)) { ring_box(k, mut v, k.size_of(id, ui.Size { w: 0.0, h: l.row_height }).w, l.row_height - 2.0) }
+    (buk.RowLook { index: i, chosen, hover, fill }, move outer, move inner)
+}
+
+/// The ring of a row: inside, as the next row begins right there.
+priv fn ring_box<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, w: f32, h: f32) {
+    let _ = v.paint_rect(ui.PaintRect {
+        at: ui.Rect { x: 0.0, y: 0.0, w, h }, fill: ui.Color.clear(), radius: buk.RADIUS_CARD, border_w: buk.FOCUS_WIDTH, border_color: k.t.ink
+    })
+}
+
+fn row_close<M>(mut v: ui.View<buk.Msg<M>>, l: buk.List, move outer: ui.Group, move inner: ui.Group, look: buk.RowLook, r: buk.ListRow) {
+    v.end(move inner)
+    v.end(move outer)
+    if l.checks { v.describe_switch(r.checked) } else if look.chosen { v.describe(ui.SELECTED, "") }
+    if l.has_menu {
+        let id = v.last_id()
+        v.on_input { move e =>
+            match e.kind {
+                .Up { button } => if button is .Right { .Send(.Kit(.Context { id, x: e.x, y: e.y })) } else { .Pass }
+                _ => .Pass
+            }
+        }
+    }
+}
+
+fn list_keys<M>(mut v: ui.View<buk.Msg<M>>, l: buk.List, now: buk.ListNow, a: buk.Area, heading: |i64| -> bool, picked: |i64, bool| -> M) {
+    if now.at < 0 { return }
+    let page = std.num.max(1i64, std.f32.floor(a.view / l.row_height).to_i64() - 1)
+    let n = now.count
+    let up = std.num.max(0i64, now.at - page)
+    let down = std.num.min(n - 1, now.at + page)
+    let to_up = next_row(n, up, -1, heading)
+    if to_up < 0 { to_up = next_row(n, up, 1, heading) }
+    let to_down = next_row(n, down, 1, heading)
+    if to_down < 0 { to_down = next_row(n, down, -1, heading) }
+    let ways: [(ui.KeyIn, i64); 6] = [
+        (.Up, next_row(n, now.at - 1, -1, heading))
+        // The first arrow on a list without a current row chooses the one with the ring.
+        (.Down, next_row(n, if l.current < 0 { now.at } else { now.at + 1 }, 1, heading))
+        (.PageUp, to_up), (.PageDown, to_down), (.Home, next_row(n, 0, 1, heading)), (.End, next_row(n, n - 1, -1, heading))
+    ]
+    for w in 0u64..6 {
+        let (code, to) = ways[w]
+        if to < 0 {
+            if code is .Up { if !l.above.is_none() { v.on_key(code, ui.Mods {}, .Kit(.Focus { id: l.above })) } }
+            continue
+        }
+        let over: f32 = if to > 0 { if heading(to - 1) { l.row_height } else { 0.0 } } else { 0.0 }
+        let e = buk.Event.Row { list: now.id, area: now.area, top: to.to_f32() * l.row_height, high: l.row_height, over }
+        v.on_key(code, ui.Mods {}, if to == l.current { .Kit(e) } else { .Both { m: picked(to, false), e } })
+    }
+    v.on_key(.Enter, ui.Mods {}, .App(picked(now.at, true)))
+    v.on_key(.Space, ui.Mods {}, .App(picked(now.at, true)))
+    if l.has_menu {
+        let e = buk.Event.RowMenu { id: now.area.child("r${now.at}"), area: now.area, top: now.at.to_f32() * l.row_height, high: l.row_height }
+        v.on_key(.F { n: 10 }, ui.Mods { shift: true }, .Kit(e))
+        v.on_key(.F { n: 10 }, ui.Mods {}, .Kit(e))
+    }
+}
+
+/// The menu of the rows of the list declared right before, for `has_menu`. `menu` is asked for a row while that is open.
+@inline
+pub fn list_menu<M: std.Storable>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, menu: |i64| -> buk.Menu, picked: |i64, i64| -> M) {
+    let row = k.open_row(v.last_id())
+    if row is .Some((id, i)) {
+        let m = menu(i)
+        let sends = Vec.new<M>()
+        for n in 0..m.rows.len() { sends.push(picked(i, n.to_i64())) }
+        k.hold(buk.Held { owner: id, inside: .Menu { m: move m, sends: move sends } })
+    }
+}
+
+/// The row of a list whose menu is open.
+fn Kit.open_row<M>(k: buk.Kit<M>, list: ui.Id) -> Option<(ui.Id, i64)> {
+    let .Some(o) = k.open else { return .None }
+    k.notes.with { mut m =>
+        if m.get_view(o.id) is .Some(n) { if n.lead && n.row == list { return .Some((o.id, n.place)) } }
+        .None
+    }
+}
+
+/// After input: a click on a row gives the focus to its list, and the list takes it when a button of a row goes.
+fn Kit.led<M>(mut k: buk.Kit<M>, mut w: ui.Scene<buk.Msg<M>>) -> bool {
+    let at = w.focused()
+    if at.is_none() || at == k.focus && w.rect_of(at) is .Some(_) { return false }
+    let to = k.notes.with { mut m => if m.get_view(at) is .Some(n) { if n.lead { n.row } else { ui.NO_KEY } } else { ui.NO_KEY } }
+    if !to.is_none() {
+        k.focus_to(mut w, to)
+        return true
+    }
+    if w.rect_of(at) is .None {
+        if !k.home.is_none() && w.rect_of(k.home) is .Some(_) {
+            k.focus_to(mut w, k.home)
+            return true
+        }
+        return false
+    }
+    // The list it stands in.
+    k.home = ui.NO_KEY
+    let ids = Vec.new<ui.Id>()
+    k.lists.with { mut m => for x in m.keys_view()[0..] { ids.push(x) } }
+    let d = w.slab.v.decl
+    if d.find(at) is .Some(on) {
+        for i in 0..ids.len() { if d.find(ids[i]) is .Some(l) { if on > l && on < d.end[l.to_u64()] { k.home = ids[i] } } }
+    }
+    false
+}

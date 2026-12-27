@@ -253,7 +253,7 @@ priv fn menu_row<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, m: buk.Menu, i: u
     let box = ui.Box { h: .Fixed { pt: row_high(mut v, m, r, width) }, gap: 11.0, align: .Center, style, pad: ui.Insets { left: 10.0, top: 5.0, right: 10.0, bottom: 5.0 } }
     let name = if r.sub != "" { "${r.text}. ${r.sub}" } else { r.text.clone() }
     let room = std.num.max(20.0, width - row_sides(mut v, m, r))
-    control_sends(k, mut v, "r$i", name, box, buk.Ways { tip: r.tip.clone(), enabled: !r.disabled, radius: 9.0, ring_offset: -4.0 }, .Pick(move msg)) { mut v =>
+    control_sends(k, mut v, "r$i", name, box, buk.Ways { tip: r.tip.clone(), enabled: !r.disabled, radius: 9.0, ring_offset: -4.0 }, .Both { m: move msg, e: .Shut }) { mut v =>
         if r.picture is .Some(p) { row_picture(k, mut v, m, p) }
         else if !(r.icon is .None) { icon(mut v, "icon", r.icon, 18.0, t.soft.scale_alpha(dim)) }
         v.col("words", ui.Box {}) { mut v =>
