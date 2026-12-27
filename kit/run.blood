@@ -158,6 +158,7 @@ pub fn feed<S, M: std.Clone + std.Storable>(
     update: |mut S, mut buk.Kit<M>, move M, mut ui.Cmds<buk.Msg<M>>| -> () from { update },
 ) {
     if meta.repeat { if input is .Key { key, .. } { if k.holds(key) { return } } }
+    if input is .Key { key, .. } { if key is .Left || key is .Right || key is .Up || key is .Down { k.arrow() } }
     let meta = ui.engine.InputMeta { mods: if input is .Key { mods, .. } { mods } else { meta.mods }, time_ns: w.now_ns, ..meta }
     let (drv, pump) = ui.engine.InputDriver.begin_input_with_meta(mut w, input, 0, meta)
     loop {
@@ -175,6 +176,12 @@ pub fn feed<S, M: std.Clone + std.Storable>(
     }
     k.settle(mut w)
     k.tell_late(mut s, mut w, update)
+}
+
+/// An arrow key on a control shows where the focus is, as Tab does.
+fn Kit.arrow<M>(mut k: buk.Kit<M>) {
+    let text = k.typed.with { mut m => m.contains(k.focus) }
+    if !k.focus.is_none() && !text { k.by_key = true }
 }
 
 /// Whether a key that is held down does nothing more: Enter, Space and Escape do their work once. In a text of several
@@ -248,6 +255,7 @@ pub fn Kit.run<S, M: std.Clone + std.Storable>(
         let alive = true
         for i in 0..n {
             if (events[i].mods & ui.engine.MOD_REPEAT) != 0 && k.holds_event(events[i]) { continue }
+            if events[i].kind == ui.engine.EV_KEY && events[i].a >= 63232 && events[i].a <= 63235 { k.arrow() }
             // The end of the session is no question.
             if events[i].kind == ui.engine.EV_QUIT && events[i].mods == 0 && k.asks_close {
                 k.closing = true
@@ -539,16 +547,18 @@ fn Kit.stops_of<M>(k: buk.Kit<M>, w: ui.Scene<buk.Msg<M>>) -> Vec<u64> {
 priv fn Kit.mind_tip<M>(mut k: buk.Kit<M>, w: ui.Scene<buk.Msg<M>>) -> bool {
     let over = w.hovered()
     let (x, y) = (w.eph.pointer_x, w.eph.pointer_y)
-    if over != k.over {
+    let left = if k.tip_off.is_none() { false } else if w.rect_of(k.tip_off) is .Some(r) { !within(r, x, y) } else { true }
+    if over != k.over || left {
         k.over = over
-        k.rest_due = if over.is_none() { 0 } else { w.now_ns + TIP_DELAY_NS }
+        k.tip_off = ui.NO_KEY
+        k.rest_due = w.now_ns + TIP_DELAY_NS
         k.rest_x = x
         k.rest_y = y
         let had = k.tip is .Some(_)
         k.tip = .None
         return had
     }
-    if over.is_none() || k.tip is .Some(_) { return false }
+    if k.tip is .Some(_) { return false }
     if x != k.rest_x || y != k.rest_y {
         k.rest_x = x
         k.rest_y = y
@@ -558,9 +568,54 @@ priv fn Kit.mind_tip<M>(mut k: buk.Kit<M>, w: ui.Scene<buk.Msg<M>>) -> bool {
     if k.rest_due == 0 || w.now_ns < k.rest_due { return false }
     k.rest_due = 0
     let text = k.notes.with { mut m => if m.get_view(over) is .Some(n) { n.tip.clone() } else { "" } }
-    if text == "" { return false }
+    if text == "" {
+        let (off, why) = k.tip_of_off(w, x, y)
+        if why == "" { return false }
+        k.tip_off = off
+        text = move why
+    }
     k.tip = .Some(buk.Tip { text: move text, x, y: y + TIP_BELOW })
     true
+}
+
+priv fn within(r: ui.Rect, x: f32, y: f32) -> bool { x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h }
+
+/// What is turned off gets no pointer from the engine, but its tooltip says why it is so. It must not lie under a dialog or
+/// be scrolled out of its area.
+priv fn Kit.tip_of_off<M>(k: buk.Kit<M>, w: ui.Scene<buk.Msg<M>>, x: f32, y: f32) -> (ui.Id, str) {
+    let best = ui.NO_KEY
+    let said = ""
+    let from: u64 = 0
+    let end = w.slab.v.decl.len()
+    for i in 0..w.slab.v.decl.len() {
+        if w.slab.v.decl.is_overlay(i) && w.slab.v.decl.style_of(i).blocks_input {
+            from = i
+            end = w.slab.v.decl.end[i].to_u64()
+        }
+    }
+    for q in 0..w.slab.v.decl.marks.len() {
+        let mark = w.slab.v.decl.marks[q]
+        let i = mark.node.to_u64()
+        if (mark.flags & ui.DISABLED) == 0 || i < from || i >= end { continue }
+        let id = w.slab.v.decl.id[i]
+        let why = k.notes.with { mut m => if m.get_view(id) is .Some(n) { n.tip.clone() } else { "" } }
+        if why == "" { continue }
+        let .Some(r) = w.rect_of(id) else { continue }
+        if !within(r, x, y) { continue }
+        let cut = false
+        let areas = Vec.new<ui.Id>()
+        k.areas.with { mut m => for a in m.keys_view()[0..] { if m.get_view(a) is .Some(it) { if it.there { areas.push(a) } } } }
+        for n in 0..areas.len() {
+            let at = node_of(w, areas[n])
+            if at >= i || at >= w.slab.v.decl.len() || w.slab.v.decl.end[at].to_u64() <= i { continue }
+            if w.rect_of(areas[n]) is .Some(b) { if !within(b, x, y) { cut = true } }
+        }
+        if !cut {
+            best = id
+            said = move why
+        }
+    }
+    (best, said)
 }
 
 priv fn tip<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>) {

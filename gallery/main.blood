@@ -265,6 +265,9 @@ priv fn State.dye(mut s: State, mut k: buk.Kit<Do>, which: u64, d: buk.Dyed) {
 pub fn main() -> u8 {
     provide { std.sys.Host, buk.Host, buk.Frame, ui.WindowHost } {
         let a = std.os.args()
+        if a.len() > 1 && a[0] == "--states" {
+            return try { states(a[1], if a.len() > 2 { a[2] } else { "" })?; 0 } catch { std.sys.IoError { .. } => 1 }
+        }
         if a.len() > 1 && a[0] == "--shots" {
             return try { shots(a[1], if a.len() > 2 { a[2] } else { "" })? } catch { std.sys.IoError { .. } => 1 }
         }

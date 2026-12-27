@@ -89,6 +89,8 @@ pub linear struct Kit<M> {
     rest_x: f32 = 0.0
     rest_y: f32 = 0.0
     rest_due: u64 = 0
+    /// What is turned off and has its tooltip on show.
+    tip_off: ui.Id = ui.NO_KEY
     tab: Option<bool> = .None
     wants: Option<ui.Id> = .None
     notes: std.sync.Mutex<Map<ui.Id, buk.Note>>

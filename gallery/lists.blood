@@ -100,16 +100,21 @@ priv fn dyes(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>, which: u64, 
     buk.colour_field(k, mut v, "colours", buk.Colours { name: name.clone(), colours: s.colours[which].clone(), most, disabled: !s.dyeable, swatch: swatch.clone() }, { d => .Dyes { which, d } })
 }
 
-/// A gradient through any number of colours: one piece between every two of them.
+priv const STEPS: u64 = 8
+
+/// A gradient through any number of colours: pieces between every two of them, as the engine mixes light in between.
 priv fn preview(mut v: ui.View<buk.Msg<Do>>, wide: f32, colours: [u32]) {
-    let pieces = std.num.max(1, colours.len.to_i64() - 1).to_u64()
+    let pieces = std.num.max(1, colours.len.to_i64() - 1).to_u64() * STEPS
     let each = wide / pieces.to_f32()
     let round = v.style(ui.Style { radius: buk.RADIUS_CARD, clip_children: true })
     v.row("preview", ui.Box { h: .Fixed { pt: 52.0 }, style: round }) { mut v =>
         for i in 0..pieces {
             let w = std.f32.floor((i + 1).to_f32() * each + 0.5) - std.f32.floor(i.to_f32() * each + 0.5)
-            let from = buk.rgb(colours[i])
-            let to = buk.rgb(colours[std.num.min(i + 1, colours.len - 1)])
+            let one = buk.rgb(colours[i / STEPS])
+            let next = buk.rgb(colours[std.num.min(i / STEPS + 1, colours.len - 1)])
+            let part = (i % STEPS).to_f32()
+            let from = one.mix_srgb(next, part / STEPS.to_f32())
+            let to = one.mix_srgb(next, (part + 1.0) / STEPS.to_f32())
             let style = v.style(ui.Style { gradient: .Some(ui.Gradient { from, to, vertical: false }) })
             v.rect("piece$i", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: 52.0 }, style })
         }

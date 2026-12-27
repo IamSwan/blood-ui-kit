@@ -187,7 +187,7 @@ fn row_open<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, l: buk.List, now: buk.
     // 2 points between the fills of two rows.
     let style = v.style(ui.Style { bg: .Some(fill), radius: buk.RADIUS_CARD })
     let inner = v.open_row("in", ui.Box { h: .Fill, gap: 12.0, align: .Center, style, pad: ui.Insets.xy(12.0, 0.0) })
-    if (k.ringed(now.id) && i == now.at) || (k.by_key && k.is_open(id)) { ring_box(k, mut v, k.size_of(id, ui.Size { w: 0.0, h: l.row_height }).w, l.row_height - 2.0) }
+    if (k.ringed(now.id) && i == now.at) || k.is_open(id) { ring_box(k, mut v, k.size_of(id, ui.Size { w: 0.0, h: l.row_height }).w, l.row_height - 2.0) }
     (buk.RowLook { index: i, chosen, hover, fill }, move outer, move inner)
 }
 

@@ -166,6 +166,26 @@ fn Kit.image_of<M>(k: buk.Kit<M>, p: buk.Pic, w: f32, h: f32, hover: bool) -> ui
     }
 }
 
+/// The lighter one of a card under the pointer; the engine mixes light, not colour values, so a veil over the picture
+/// would lift its dark parts far too much. None for a picture of the app.
+fn Kit.lit_image_of<M>(k: buk.Kit<M>, p: buk.Pic, w: f32, h: f32) -> ui.ImageId {
+    let .Photo { p: photo } = p else { return ui.ImageId.none() }
+    k.pictures.with { mut s => s.fit_seen(photo.n | LIT | (if k.t.dark { LIT_DARK } else { 0u32 }), w, h) }
+}
+
+/// Marks on the number of a photo: under the pointer, and in the dark theme.
+priv const LIT: u32 = 0x8000
+priv const LIT_DARK: u32 = 0x4000
+
+/// 0.07 of the ink over it.
+priv fn lighten(mut rgba: Vec<u8>, ink: u32) {
+    for i in 0..rgba.len() {
+        if i % 4 == 3 { continue }
+        let c = ((ink >> (16 - 8 * (i % 4).to_u32())) & 255).to_f32()
+        rgba[i] = (rgba[i].to_f32() * 0.93 + c * 0.07 + 0.5).to_u8()
+    }
+}
+
 priv fn Pictures.fit_seen(mut s: buk.Pictures, n: u32, w: f32, h: f32) -> ui.ImageId {
     let key = (n.to_u64() << 48) | ((w * 16.0).to_u64() << 24) | (h * 16.0).to_u64()
     let frame = s.frame
@@ -238,8 +258,10 @@ fn Kit.mind_pictures<M>(mut k: buk.Kit<M>, mut sh: ui.Window, mut w: ui.Scene<bu
     for i in 0..todo.len() {
         let (key, f) = todo[i]
         let (pw, ph) = (pixels(f.w, scale), pixels(f.h, scale))
-        if f.n.to_u64() >= k.sources.len() { continue }
-        let rgba = k.sources[f.n.to_u64()].fit(pw, ph)
+        let n = (f.n & 0x3fff).to_u64()
+        if n >= k.sources.len() { continue }
+        let rgba = k.sources[n].fit(pw, ph)
+        if (f.n & LIT) != 0 { lighten(mut rgba, if (f.n & LIT_DARK) != 0 { 0xf6f3ee } else { 0x1b1a17 }) }
         let image = sh.replace_image(f.image, rgba[0..], pw, ph)
         k.pictures.with { mut s => { let _ = s.fitted.insert(key, buk.Fitted { image, pw, ph, ..f }) } }
     }

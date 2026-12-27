@@ -30,7 +30,10 @@ pub fn dialog<M: std.Clone>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str,
     let layer = dialog_open(k, mut v, key, d)
     let place = v.open_col("place", ui.Box { h: .Fill, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) })
     let card = dialog_card(k, mut v, d)
+    let inside = dialog_inside(mut v, d)
+    dialog_words(k, mut v, d)
     body(mut v)
+    v.end(move inside)
     dialog_buttons(k, mut v, d)
     v.end(move card)
     v.end(move place)
@@ -71,20 +74,28 @@ fn dialog_card<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, d: buk.Dialog<M>) -
         overlay: true, blocks_input: true, bg: .Some(k.t.pop), radius: buk.RADIUS_SHEET
         shadow_blur: 50.0, shadow_dy: 18.0, shadow_alpha: k.t.shadow
     })
-    let g = v.open_col("card", ui.Box { w: .Fixed { pt: w }, style: card, pad: ui.Insets.all(24.0) })
+    v.open_col("card", ui.Box { w: .Fixed { pt: w }, style: card, pad: ui.Insets { left: dialog_left(d), top: 24.0, right: 24.0, bottom: 24.0 } })
+}
+
+/// The text of the quiet button, not its fill, stands on the edge of the rest.
+fn dialog_left<M>(d: buk.Dialog<M>) -> f32 { if d.far is .Some(_) { 14.0 } else { 24.0 } }
+
+fn dialog_inside<M>(mut v: ui.View<buk.Msg<M>>, d: buk.Dialog<M>) -> ui.Group {
+    v.open_col("in", ui.Box { pad: ui.Insets { left: 24.0 - dialog_left(d), top: 0.0, right: 0.0, bottom: 0.0 } })
+}
+
+fn dialog_words<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, d: buk.Dialog<M>) {
+    let w: f32 = if d.wide { 500.0 } else { 400.0 }
     lines(mut v, "title", d.title, .H2, buk.TEXT_H2, k.t.ink, w - 48.0)
     v.describe_heading()
     if d.text != "" {
         v.spacer("space", .Fixed { pt: 1.0 }, .Fixed { pt: 8.0 })
         lines(mut v, "text", d.text, .Text, buk.TEXT_BODY, k.t.soft, w - 48.0)
     }
-    g
 }
 
 fn dialog_buttons<M: std.Clone>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, d: buk.Dialog<M>) {
     if d.main is .None && d.cancel is .None { return }
-    // The text of the quiet button, not its fill, stands on the edge of the rest.
-    let left: f32 = if d.far is .Some(_) { 14.0 } else { 24.0 }
     v.spacer("above", .Fixed { pt: 1.0 }, .Fixed { pt: 22.0 })
     v.row("buttons", ui.Box { gap: 8.0, align: .Center }) { mut v =>
         if d.far is .Some((text, m)) { far_button(k, mut v, text, m.clone()) }

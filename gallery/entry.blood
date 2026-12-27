@@ -92,7 +92,7 @@ fn notes_dialog(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
             own_secret(s, k, mut v, "dialog-secret", buk.Secret { name: "Password", tall: true, on: .Pop, text: "red-hills" })
             show_keys(k, mut v, "keys", buk.KeyField {
                 name: "Keys", tall: true, on: .Pop, keys: ["Ctrl", "N"], waiting: s.flag("dialog-waits", false)
-                begin: .Some(.Flip { key: "dialog-waits", on: true }), end: .Some(.Flip { key: "dialog-waits", on: false })
+                begin: .Some(.Flip { key: "dialog-waits", on: true }), end: .Some(.Flip { key: "dialog-waits", on: false }), clear: .Some(.Nothing)
             })
         }
     }

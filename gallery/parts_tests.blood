@@ -399,3 +399,24 @@ test "an error with a button takes the place of an error" {
         x.close()
     }
 }
+
+test "what is turned off says why, but not under a dialog" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = Studio.open(1100.0, 1240.0, true, false, .App)?
+        x.place(5)
+        x.point(930.0, 250.0)
+        x.rest(300)
+        assert x.k.tip is .None
+        x.rest(300)
+        assert (x.k.tip ?? buk.Tip { text: "", x: 0.0, y: 0.0 }).text == "There is no disk in this computer."
+        x.point(930.0, 252.0)
+        assert x.k.tip is .Some(_)
+        x.point(930.0, 380.0)
+        assert x.k.tip is .None
+        x.click(953.0, 889.0)
+        x.point(930.0, 250.0)
+        x.rest(700)
+        assert x.k.tip is .None
+        x.close()
+    }
+}

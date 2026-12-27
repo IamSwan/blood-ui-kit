@@ -501,6 +501,15 @@ priv fn surface_ring<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, h: f32, radiu
     let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: -by, y: -by, w: SHADES_W + 2.0 * by, h: h + 2.0 * by }, fill: ui.Color.clear(), radius: radius + by, border_w: buk.FOCUS_WIDTH, border_color: k.t.ink })
 }
 
+/// Only a box around an image cuts its corners.
+priv fn round_image<M>(mut v: ui.View<buk.Msg<M>>, w: f32, h: f32, image: ui.ImageId, radius: f32) {
+    let style = v.style(ui.Style { radius, clip_children: true })
+    v.stack("round", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style }) { mut v =>
+        let look = v.style(ui.Style { radius })
+        v.image_styled("colours", ui.Size { w, h }, image, look)
+    }
+}
+
 priv fn percent(x: f32) -> str { "${std.f32.floor(x * 100.0 + 0.5).to_i64()}" }
 
 /// Pale to full from left to right, dark at the bottom.
@@ -511,8 +520,7 @@ priv fn shades<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, d: buk.Dye) {
     said = std.text.replace(said, "{brightness}", percent(d.now.v))
     v.describe_click_label("${k.texts.colour_shade}: $said")
     if k.ringed(v.scope_id()) { surface_ring(k, mut v, SHADES_H, buk.RADIUS_CONTROL, 2.0) }
-    let look = v.style(ui.Style { radius: buk.RADIUS_CONTROL, border_w: 1.0, border: .Some(k.t.edge) })
-    if !k.shades.is_none() { v.image_styled("colours", ui.Size { w: SHADES_W, h: SHADES_H }, k.shades, look) }
+    if !k.shades.is_none() { round_image(mut v, SHADES_W, SHADES_H, k.shades, buk.RADIUS_CONTROL) }
     knob(mut v, std.num.max(12.0, std.num.min(SHADES_W - 12.0, d.now.s * SHADES_W)), std.num.max(12.0, std.num.min(SHADES_H - 12.0, (1.0 - d.now.v) * SHADES_H)), d.made)
     v.end(move g)
 }
@@ -520,12 +528,11 @@ priv fn shades<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, d: buk.Dye) {
 priv fn hues<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, d: buk.Dye) {
     let g = v.open_stack("hues", ui.Box { w: .Fixed { pt: SHADES_W }, h: .Fixed { pt: HUES_H + 12.0 } })
     v.describe_click_label("${k.texts.colour_hue}: ${std.f32.floor(d.now.h + 0.5).to_i64()}")
-    let look = v.style(ui.Style { radius: HUES_H / 2.0 })
     let ringed = k.ringed(v.scope_id())
     v.col("place", ui.Box { pad: ui.Insets { left: 0.0, top: 6.0, right: 0.0, bottom: 0.0 } }) { mut v =>
         v.stack("bar", ui.Box { h: .Fixed { pt: HUES_H } }) { mut v =>
             if ringed { surface_ring(k, mut v, HUES_H, HUES_H / 2.0, buk.FOCUS_OFFSET) }
-            if !k.hues.is_none() { v.image_styled("colours", ui.Size { w: SHADES_W, h: HUES_H }, k.hues, look) }
+            if !k.hues.is_none() { round_image(mut v, SHADES_W, HUES_H, k.hues, HUES_H / 2.0) }
         }
     }
     knob(mut v, std.num.max(10.0, std.num.min(SHADES_W - 10.0, d.now.h / 360.0 * SHADES_W)), 14.0, buk.Hsv { h: d.now.h, s: 1.0, v: 1.0 }.rgb())
