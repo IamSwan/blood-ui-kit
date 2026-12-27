@@ -12,8 +12,8 @@ Package {
     // No console window behind the app.
     ffi: .Some { value: Ffi { windows: Link { ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"] } } }
     deps: [
-        Dep { name: "buk", allow_ffi: true, allow_callbacks: ["buk_frame_proc"] },
-        Dep { name: "buk.desktop", allow_ffi: true, allow_callbacks: ["buk_tray_proc"] },
+        Dep { name: "buk", allow_ffi: true },
+        Dep { name: "buk.desktop", allow_ffi: true },
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] },
         Dep { name: "ui.tokens", source: .Blood },
     ]

@@ -41,11 +41,12 @@ the app. The settings are not saved, except "Start with Windows", which Windows 
 In its `package.blood` give the package a name, and say where the kit is:
 
 ```
-Dep { name: "buk", source: .Git { url: "https://github.com/NoxLoveYa/blood-ui-kit.git", tag: "v0.1.0", path: "kit" }, allow_ffi: true, allow_callbacks: ["buk_frame_proc"] },
-Dep { name: "buk.desktop", source: .Git { url: "https://github.com/NoxLoveYa/blood-ui-kit.git", tag: "v0.1.0", path: "desktop" }, allow_ffi: true, allow_callbacks: ["buk_tray_proc"] },
+Dep { name: "buk", source: .Git { url: "https://github.com/NoxLoveYa/blood-ui-kit.git", tag: "v0.1.0", path: "kit" }, caps: [.Env, .Fs], allow_ffi: true, allow_callbacks: ["buk_frame_proc"] },
+Dep { name: "buk.desktop", source: .Git { url: "https://github.com/NoxLoveYa/blood-ui-kit.git", tag: "v0.1.0", path: "desktop" }, caps: [.Scheduler], allow_ffi: true, allow_callbacks: ["buk_tray_proc"] },
 ```
 
-Then run `blood pkg lock`. The name and the id of the app are two constants at the top of `main.blood`, and its icon is
+Blood asks an app to allow what a package from outside does: `.Env` and `.Fs` are for the font files, `.Scheduler` is for the
+thread of the tray, and the callbacks are the window procedures. Then run `blood pkg lock`. The name and the id of the app are two constants at the top of `main.blood`, and its icon is
 `app.ico`.
 
 `blood build` links the runtime of Visual C++ as a DLL that a new PC does not have. For a program you give to people use
