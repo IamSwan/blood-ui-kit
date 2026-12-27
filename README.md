@@ -41,8 +41,8 @@ the app. The settings are not saved, except "Start with Windows", which Windows 
 In its `package.blood` give the package a name, and say where the kit is:
 
 ```
-Dep { name: "buk", source: .Git { url: "https://github.com/NoxLoveYa/blood-ui-kit.git", tag: "v0.1.0", path: "kit" }, allow_ffi: true },
-Dep { name: "buk.desktop", source: .Git { url: "https://github.com/NoxLoveYa/blood-ui-kit.git", tag: "v0.1.0", path: "desktop" }, allow_ffi: true },
+Dep { name: "buk", source: .Git { url: "https://github.com/NoxLoveYa/blood-ui-kit.git", tag: "v0.1.0", path: "kit" }, allow_ffi: true, allow_callbacks: ["buk_frame_proc"] },
+Dep { name: "buk.desktop", source: .Git { url: "https://github.com/NoxLoveYa/blood-ui-kit.git", tag: "v0.1.0", path: "desktop" }, allow_ffi: true, allow_callbacks: ["buk_tray_proc"] },
 ```
 
 Then run `blood pkg lock`. The name and the id of the app are two constants at the top of `main.blood`, and its icon is
