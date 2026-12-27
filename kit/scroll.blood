@@ -120,7 +120,9 @@ fn Kit.mind_areas<M>(mut k: buk.Kit<M>, mut w: ui.Scene<buk.Msg<M>>, focused: bo
             continue
         }
         if !old.there { k.slide = .Some(buk.Slide { id, to: if old.keep { old.down } else { 0.0 }, glide: false }) }
-        if focused && k.by_key { if k.to_view(w, id, old, r.height, r.most) is .Some(to) { k.slide = .Some(buk.Slide { id, to, glide: !k.t.still }) } }
+        // A window that got lower must not hide what has the focus.
+        let shrunk = old.there && r.height < old.view && k.in_view(w, id, old)
+        if focused && k.by_key || shrunk { if k.to_view(w, id, old, r.height, r.most) is .Some(to) { k.slide = .Some(buk.Slide { id, to, glide: !k.t.still }) } }
         if k.slide is .Some(s) { if s.id == id {
             k.slide = .None
             let to = std.num.max(0.0, std.num.min(r.most, s.to))
@@ -148,6 +150,14 @@ priv fn glide<M>(mut w: ui.Scene<buk.Msg<M>>, id: ui.Id, from: f32, to: f32, mos
     }
 }
 
+/// Whether the control with the focus was whole in view before the area became lower.
+priv fn Kit.in_view<M>(k: buk.Kit<M>, w: ui.Scene<buk.Msg<M>>, area: ui.Id, a: buk.Area) -> bool {
+    let .Some(outer) = w.rect_of(area) else { return false }
+    let .Some(r) = w.rect_of(k.focus) else { return false }
+    let y = r.y - outer.y
+    y > -0.5 && y + r.h < a.view + 0.5
+}
+
 /// Where an area goes so that the control with the focus is whole in view. One that would stop close to an edge of the
 /// content goes all the way there.
 priv fn Kit.to_view<M>(k: buk.Kit<M>, w: ui.Scene<buk.Msg<M>>, area: ui.Id, a: buk.Area, view: f32, most: f32) -> Option<f32> {
@@ -157,6 +167,9 @@ priv fn Kit.to_view<M>(k: buk.Kit<M>, w: ui.Scene<buk.Msg<M>>, area: ui.Id, a: b
     if on <= at || on >= d.end[at.to_u64()] { return .None }
     let .Some(outer) = w.rect_of(area) else { return .None }
     let .Some(r) = w.rect_of(k.focus) else { return .None }
+    // Of a large card the words under the picture come into view as well.
+    let i = on.to_u64()
+    if i > 0 { if d.id[i - 1].child("face") == k.focus { r = w.rect_of(d.id[i - 1]) ?? r } }
     let down = w.eph.scroll_at(area, w.now_ns).x
     let y = r.y - outer.y
     let room = std.num.max(0.0, view - r.h)
@@ -165,7 +178,7 @@ priv fn Kit.to_view<M>(k: buk.Kit<M>, w: ui.Scene<buk.Msg<M>>, area: ui.Id, a: b
     if y < 0.5 { to = std.num.max(0.0, down + y - std.num.min(a.above, room)) }
     else if y + r.h > view - 0.5 { to = std.num.min(most, down + y + r.h + std.num.min(8.0, room) - view) }
     else { return .None }
-    if to < down && to < 48.0 && top + r.h <= view { to = 0.0 }
-    if to > down && to > most - 48.0 && top >= most { to = most }
+    if k.tabbed && to < down && to < 48.0 && top + r.h <= view { to = 0.0 }
+    if k.tabbed && to > down && to > most - 48.0 && top >= most { to = most }
     if to == down { .None } else { .Some(to) }
 }

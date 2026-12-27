@@ -289,7 +289,14 @@ priv fn Kit.patience<M>(k: buk.Kit<M>, w: ui.Scene<buk.Msg<M>>) -> u64 {
 
 /// After input: moves the focus where the kit or the app wants it, and minds the tooltip.
 pub fn Kit.settle<M: std.Clone + std.Storable>(mut k: buk.Kit<M>, mut w: ui.Scene<buk.Msg<M>>) {
+    let size = w.vp()
+    if size.w != k.size.w || size.h != k.size.h {
+        k.size = size
+        k.t = buk.Tokens.new(k.t.dark, k.t.still, size.w, size.h)
+        w.invalidate()
+    }
     let changed = k.mind_screen(w)
+    k.tabbed = false
     if k.mind_dyes(w) { changed = true }
     if k.mind_open(w) { changed = true }
     if k.menu_wish is .Some((id, wait)) {
@@ -308,6 +315,7 @@ pub fn Kit.settle<M: std.Clone + std.Storable>(mut k: buk.Kit<M>, mut w: ui.Scen
     if k.tab is .Some(back) {
         k.tab = .None
         k.by_key = true
+        k.tabbed = true
         let to = k.next_stop(mut w, back)
         k.focus_to(mut w, to)
         changed = true
@@ -558,12 +566,6 @@ priv fn Kit.mind_window<M>(mut k: buk.Kit<M>, mut sh: ui.Window, mut w: ui.Scene
         }
     }
     w.prefer(if k.t.still { .Reduced } else { .Full })
-    let size = w.vp()
-    if size.w != k.size.w || size.h != k.size.h {
-        k.size = size
-        k.t = buk.Tokens.new(k.t.dark, k.t.still, size.w, size.h)
-        w.invalidate()
-    }
 }
 
 fn Kit.set_dark<M>(mut k: buk.Kit<M>, mut sh: ui.Window, mut w: ui.Scene<buk.Msg<M>>, dark: bool) needs { ui.WindowHost } {

@@ -1,0 +1,401 @@
+/// Menus, heads, scroll areas, settings and messages: where things stand, and what the keys do.
+namespace gallery
+
+priv fn tall(mut v: ui.View<buk.Msg<Do>>, key: str, h: f32) { v.rect(key, ui.Box { h: .Fixed { pt: h } }) }
+
+// ---- Where a menu hangs ----
+
+priv fn placed_page(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
+    v.col("at", ui.Box { h: .Fill, pad: ui.Insets { left: s.amount("x", 0.0), top: s.amount("y", 0.0), right: 0.0, bottom: 0.0 } }) { mut v =>
+        v.row("row", ui.Box {}) { mut v =>
+            let m = buk.Menu { rows: [buk.Row { text: "One" }, buk.Row { text: "Two" }], align_right: s.flag("right", false) }
+            buk.menu_button(k, mut v, "more", buk.Button { text: "More" }, m, { i => .Choose { key: "picked", i, say: "picked$i" } })
+        }
+    }
+}
+
+test "a menu hangs from the right edge and stays in the window" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = Studio.show(1100.0, 700.0, true, false, placed_page)?
+        for (left, top, right, hangs) in [
+            (500.0f32, 100.0f32, true, "right"), (500.0, 100.0, false, "left")
+            // No room at the left: from the left edge of the button, as without it.
+            (0.0, 100.0, true, "left"), (100.0, 100.0, true, "left")
+            // The button ends near the edge of the window: the menu 8 before it.
+            (1010.0, 100.0, true, "edge"), (1000.0, 100.0, false, "right")
+            // Upwards.
+            (500.0, 640.0, true, "right"), (0.0, 640.0, true, "left")
+        ] {
+            let _ = x.s.amounts.insert("x", left)
+            let _ = x.s.amounts.insert("y", top)
+            let _ = x.s.flags.insert("right", right)
+            x.changed()
+            let b = x.at("More")
+            x.click_on("More")
+            let one = x.at("One")
+            let two = x.at("Two")
+            // Its rows stand 6 inside, and it is 224 wide.
+            assert one.w == 212.0 && one.h == 38.0
+            let want = match hangs { "right" => b.x + b.w - 218.0, "left" => b.x + 6.0, _ => 1100.0 - 8.0 - 218.0 }
+            assert (one.x - want).abs() < 0.6
+            if top < 600.0 { assert (one.y - (b.y + b.h + 12.0)).abs() < 0.6 } else { assert (two.y + two.h - (b.y - 12.0)).abs() < 0.6 }
+            x.click(one.x + 10.0, one.y + 19.0)
+            assert x.log() == "picked0;"
+        }
+        x.close()
+    }
+}
+
+priv fn cut_page(_s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
+    v.col("at", ui.Box { h: .Fill, gap: 20.0, pad: ui.Insets { left: 40.0, top: 100.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+        v.row("long", ui.Box {}) { mut v => buk.menu_button(k, mut v, "m", buk.Button { text: "Portable Network Graphics without any loss of quality", most: 200.0 }, buk.Menu {}, { _ => .Nothing }) }
+        v.row("short", ui.Box {}) { mut v => buk.menu_button(k, mut v, "m", buk.Button { text: "PNG" }, buk.Menu {}, { _ => .Nothing }) }
+    }
+}
+
+test "a menu button with a longest width cuts its text and keeps its chevron" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = Studio.show(1100.0, 700.0, true, false, cut_page)?
+        let long = x.at("Portable Network Graphics without any loss of quality")
+        let short = x.at("PNG")
+        assert long.x + long.w == 240.0
+        let all = x.pixels()
+        // The chevron is 18 wide, 16 before the end.
+        let some = false
+        for y in 0u64..40 { for d in 16u64..34 {
+            let there = x.pixel(all, (short.x + short.w).round().to_u64() - d, short.y.to_u64() + y)
+            assert x.pixel(all, 240 - d, long.y.to_u64() + y) == there
+            if there != x.pixel(all, 206, 101) { some = true }
+        } }
+        assert some
+        // Nothing runs out of the button.
+        for px in 241u64..1000 { assert x.pixel(all, px, long.y.to_u64() + 20) == x.pixel(all, 1000, long.y.to_u64() + 20) }
+        x.close()
+    }
+}
+
+// ---- The gap of a head ----
+
+priv fn head_page(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
+    v.col("at", ui.Box { h: .Fill, pad: ui.Insets { left: 0.0, top: 52.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+        buk.head(k, mut v, buk.Head { title: "Harbour", sub: "Not saved", action: .Some(("Try again", .Nothing)), page: s.flag("page", false), sub_gap: s.amount("gap", 0.0) }) { mut _v => }
+    }
+}
+
+test "the gap of a head moves the line and its button down and nothing else" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        for (w, h, page, head, ends) in [(1100.0f32, 700.0f32, false, 80.0f32, 3.0f32), (1100.0, 700.0, true, 96.0, -13.0), (900.0, 600.0, false, 64.0, 10.0), (900.0, 600.0, true, 80.0, -6.0)] {
+            let x = Studio.show(w, h, true, false, head_page)?
+            let _ = x.s.flags.insert("page", page)
+            x.changed()
+            let title = x.at("Harbour")
+            let b = x.at("Try again")
+            assert (b.y + b.h - (52.0 + head) - ends).abs() < 0.6
+            let _ = x.s.amounts.insert("gap", 6.0)
+            x.changed()
+            assert x.at("Try again").y == b.y + 6.0
+            assert x.at("Harbour").y == title.y
+            x.close()
+        }
+    }
+}
+
+// ---- Where a key leaves what scrolls ----
+
+priv fn long_page(_s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
+    v.col("under", ui.Box { h: .Fill, pad: ui.Insets { left: 0.0, top: 52.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+        buk.page_body(k, mut v, "body", buk.Page { above: 40.0 }) { mut v =>
+            tall(mut v, "a", 42.0)
+            buk.button(k, mut v, "first", buk.Button { text: "First" }, .Nothing)
+            tall(mut v, "b", 700.0)
+            buk.button(k, mut v, "middle", buk.Button { text: "Middle" }, .Nothing)
+            tall(mut v, "c", 700.0)
+            buk.button(k, mut v, "last", buk.Button { text: "Last" }, .Nothing)
+        }
+    }
+}
+
+test "tab to the last control and back ends at the edges of a page" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        for still in [false, true] {
+            let x = Studio.show(900.0, 600.0, true, false, long_page)?
+            x.k.t.still = still
+            let at = Vec.new<i64>()
+            for back in [false, false, false, true, true] {
+                if back { x.back() } else { x.key(.Tab) }
+                x.rest(500)
+                at.push(x.down().round().to_i64())
+            }
+            let end = at[2]
+            assert end > 1000
+            // The one in the middle is only brought into view, 8 off the edge it came over, or `above` under the top.
+            assert "${at[0]} ${at[1]} ${at[3]} ${at[4]}" == "0 287 747 0"
+            x.wheel(400.0, 300.0, 9000.0)
+            assert x.down().round().to_i64() == end
+            x.close()
+        }
+    }
+}
+
+priv fn grid_page(_s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
+    v.col("under", ui.Box { h: .Fill, pad: ui.Insets { left: 0.0, top: 52.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+        buk.page_body(k, mut v, "body", buk.Page {}) { mut v =>
+            tall(mut v, "a", 7.0)
+            buk.card_grid(k, mut v, "grid", buk.Grid { count: 18, narrowest: 340.0 }) { move cards, i, width, mut v =>
+                buk.large_card(k, mut v, cards, i, buk.LargeCard { text: "Card $i", width }, false, .Nothing, .None, { => buk.Menu {} }, { _ => .Nothing })
+            }
+        }
+    }
+}
+
+test "End and Home in a grid of cards stop at the card" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = Studio.show(900.0, 600.0, true, false, grid_page)?
+        x.wheel(400.0, 300.0, 9000.0)
+        let end = x.down()
+        x.wheel(400.0, 300.0, -9000.0)
+        x.key(.Tab)
+        x.key(.End)
+        x.rest(500)
+        // Under the last card: 14 of its row and 32 of the page.
+        assert (x.down() - (end - 46.0)).abs() < 1.1
+        x.key(.Home)
+        x.rest(500)
+        assert (x.down() - 4.0).abs() < 1.1
+        x.close()
+    }
+}
+
+priv fn low_page(_s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
+    v.col("under", ui.Box { h: .Fixed { pt: 160.0 }, pad: ui.Insets { left: 0.0, top: 100.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+        buk.scroll(k, mut v, "area", buk.Scroll { above: 40.0 }) { mut v =>
+            tall(mut v, "a", 30.0)
+            buk.button(k, mut v, "first", buk.Button { text: "First" }, .Nothing)
+            tall(mut v, "b", 200.0)
+            buk.button(k, mut v, "last", buk.Button { text: "Last" }, .Nothing)
+            tall(mut v, "c", 30.0)
+        }
+    }
+}
+
+test "a low area keeps the control whole rather than go to its edge" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = Studio.show(900.0, 600.0, true, false, low_page)?
+        for (name, back) in [("First", false), ("Last", false), ("First", true)] {
+            if back { x.back() } else { x.key(.Tab) }
+            x.rest(500)
+            let r = x.at(name)
+            assert r.y >= 100.0 && r.y + 40.0 <= 160.0
+        }
+        assert x.down() > 0.0
+        x.close()
+    }
+}
+
+priv fn rows_page(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
+    v.col("under", ui.Box { h: .Fixed { pt: 500.0 }, pad: ui.Insets { left: 0.0, top: 100.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+        buk.list(k, mut v, "list", buk.List { name: "Rows", count: 100, current: s.choice("current", 2) }, { _ => false }, { i, _ => .Choose { key: "current", i, say: "" } }, { i => buk.ListRow { name: "Row $i" } }) { move look, mut v =>
+            buk.words(mut v, "text", "Row ${look.index}", .Text, 15.0, k.t.ink)
+        }
+    }
+}
+
+test "the rows of a list to pick from stay exact" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = Studio.show(900.0, 600.0, true, false, rows_page)?
+        x.key(.Tab)
+        x.wheel(400.0, 300.0, 80.0)
+        assert x.down() == 80.0
+        x.key(.Up)
+        x.rest(500)
+        assert x.down() == 40.0
+        x.close()
+    }
+}
+
+priv fn many_page(_s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
+    v.col("under", ui.Box { h: .Fill, pad: ui.Insets { left: 0.0, top: 52.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+        buk.page_body(k, mut v, "body", buk.Page {}) { mut v => for i in 0..30 { buk.button(k, mut v, "row$i", buk.Button { text: "Row $i" }, .Nothing) } }
+    }
+}
+
+test "a lower window keeps the focused control in view" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = Studio.show(1100.0, 700.0, true, false, many_page)?
+        for _ in 0..28 { x.key(.Tab) }
+        x.rest(500)
+        for (w, h) in [(900.0f32, 600.0f32), (1100.0, 700.0), (900.0, 400.0)] {
+            x.size(w, h)
+            x.rest(500)
+            assert x.k.t.low == (h < 650.0)
+            let r = x.at("Row 27")
+            assert r.y >= 52.0 && r.y + 40.0 <= h
+        }
+        x.close()
+    }
+}
+
+// ---- A row of settings ----
+
+priv const HELP: str = "Every picture you change is copied first, into a folder beside it. The copies stay until you delete them yourself, so look there now and then, and throw away what you do not need any more. A second copy of a picture never takes the place of the first one."
+
+priv fn setting_page(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
+    v.col("at", ui.Box { h: .Fill, pad: ui.Insets { left: 40.0, top: 100.0, right: s.amount("right", 40.0), bottom: 0.0 } }) { mut v =>
+        let link = s.text("link", "")
+        let why = s.text("reason", "")
+        let r: buk.Setting<Do> = buk.Setting {
+            title: "About", text: s.text("text", ""), link: if link == "" { .None } else { .Some((move link, .Say { what: "link" })) }
+            disabled: why != "", reason: why.clone(), wrap: s.flag("wrap", false)
+        }
+        buk.setting(k, mut v, "row", r) { mut v => buk.switch(k, mut v, "on", buk.Switch { name: "About" }, { on => .Flip { key: "on", on } }) }
+        buk.button(k, mut v, "under", buk.Button { text: "Under" }, .Nothing)
+    }
+}
+
+/// How high the row is: the button under it begins where it ends.
+priv fn Studio.row_high(mut x: Studio, text: str, link: str, reason: str, wrap: bool) -> f32 needs { ui.WindowHost } {
+    let _ = x.s.texts.insert("text", text.clone())
+    let _ = x.s.texts.insert("link", link.clone())
+    let _ = x.s.texts.insert("reason", reason.clone())
+    let _ = x.s.flags.insert("wrap", wrap)
+    x.changed()
+    x.at("Under").y - 100.0
+}
+
+test "the link of a setting without a line shows and works" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = Studio.show(1100.0, 700.0, true, false, setting_page)?
+        assert x.row_high("", "", "", false) == 36.0
+        for wrap in [false, true] {
+            // As high as with a line.
+            assert x.row_high("", "What is new", "", wrap) == 60.0
+            assert x.at("What is new").x == 40.0
+            x.click_on("What is new")
+            assert x.log() == "link;"
+        }
+        x.close()
+    }
+}
+
+test "a wrapping setting of one line looks as without" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = Studio.show(1100.0, 700.0, true, false, setting_page)?
+        for (text, reason) in [("You approve every one.", ""), ("Line", "Why it is disabled."), ("", "")] {
+            let high = x.row_high(text, "", reason, false)
+            let without = x.pixels()
+            assert x.row_high(text, "", reason, true) == high
+            let with = x.pixels()
+            assert without[0..] == with[0..]
+        }
+        x.close()
+    }
+}
+
+test "a long line or reason wraps and the setting grows" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = Studio.show(1100.0, 700.0, true, false, setting_page)?
+        let long = "$HELP$HELP"
+        assert x.row_high(long, "", "", false) == 60.0
+        let wide = x.row_high(long, "", "", true)
+        assert wide > 60.0
+        let _ = x.s.amounts.insert("right", 500.0)
+        let narrow = x.row_high(long, "", "", true)
+        assert narrow > wide
+        // The link comes under the last line and works, also in a disabled row, whose reason wraps as well.
+        assert x.row_high(long, "Where they are", "", true) > narrow
+        x.click_on("Where they are")
+        assert x.log() == "link;"
+        assert x.row_high("Short.", "Where they are", long, true) > narrow
+        x.click_on("Where they are")
+        assert x.log() == "link;"
+        // One line and the link under it.
+        assert (x.row_high("Short.", "Where they are", "", true) - 78.0).abs() < 0.1
+        x.close()
+    }
+}
+
+// ---- An error with a button ----
+
+priv fn Studio.message(x: Studio) -> str { if x.k.toasts.now is .Some(t) { "${t.text}|${if t.button is .Some((b, _)) { b.clone() } else { "" }}|${t.error}" } else { "" } }
+
+priv fn Studio.press_toast(mut x: Studio) needs { ui.WindowHost } {
+    let name = if x.k.toasts.now is .Some(t) { if t.button is .Some((b, _)) { b.clone() } else { "" } } else { "" }
+    x.changed()
+    x.click_on(name)
+}
+
+test "an error with a button runs its action once and stays as long as an error" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = Studio.open(1100.0, 700.0, true, false, .App)?
+        x.place(3)
+        let text = "The picture was not exported: the folder is read-only. The picture was not exported: the folder is read-only. The picture was not exported: the folder is read-only."
+        x.k.error_with(text, "Try again", .Say { what: "again" })
+        x.changed()
+        assert x.message() == "$text|Try again|true"
+        // As wide as it gets, its button stands at a known place.
+        x.click(1024.0, 655.0)
+        assert x.log() == "again;"
+        assert x.message() == ""
+        x.rest(500)
+        x.click(1024.0, 655.0)
+        assert x.log() == ""
+        x.k.error_with("Not exported.", "Try again", .Say { what: "again" })
+        x.input(.Tick { now_ns: x.now })
+        x.rest(7990)
+        assert x.message() == "Not exported.|Try again|true"
+        x.rest(1400)
+        assert x.message() == ""
+        x.close()
+    }
+}
+
+test "an Undo waits behind an error and comes back" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = Studio.open(1100.0, 700.0, true, false, .App)?
+        x.place(3)
+        // Ended by its button.
+        x.k.toast_undo("Deleted", .Say { what: "undone" })
+        x.k.error_with("Not saved.", "Try again", .Say { what: "retried" })
+        assert x.message() == "Not saved.|Try again|true"
+        // What comes meanwhile does not take the Undo away.
+        x.k.toast("Copied")
+        assert x.message() == "Not saved.|Try again|true"
+        x.press_toast()
+        assert x.message() == "Deleted|Undo|false"
+        x.press_toast()
+        assert x.log() == "retried;undone;"
+        // Replaced by another error, with a button and without one: the newest is shown, the Undo still waits.
+        x.k.toast_undo("Deleted", .Say { what: "undone" })
+        x.k.error_with("Not saved.", "Try again", .Say { what: "retried" })
+        x.k.error_with("Still not saved.", "Try again", .Say { what: "again" })
+        assert x.message() == "Still not saved.|Try again|true"
+        x.k.error("No answer")
+        assert x.message() == "No answer||true"
+        x.rest(11000)
+        assert x.message() == "Deleted|Undo|false"
+        x.rest(11000)
+        assert x.message() == ""
+        // Dismissed, as any error.
+        x.k.toast_with("Deleted", "Restore", .Say { what: "undone" })
+        x.k.error_with("Not saved.", "Try again", .Say { what: "retried" })
+        x.k.dismiss_error()
+        assert x.message() == "Deleted|Restore|false"
+        assert x.log() == ""
+        x.close()
+    }
+}
+
+test "an error with a button takes the place of an error" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = Studio.open(1100.0, 700.0, true, false, .App)?
+        x.place(3)
+        x.k.error("No answer")
+        x.k.error_with("Not saved.", "Try again", .Say { what: "again" })
+        assert x.message() == "Not saved.|Try again|true"
+        x.press_toast()
+        assert x.log() == "again;"
+        // Nothing was left waiting.
+        assert x.message() == ""
+        x.close()
+    }
+}
