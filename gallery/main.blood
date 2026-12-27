@@ -208,7 +208,7 @@ fn update(mut s: State, mut k: buk.Kit<Do>, move m: Do, mut _c: ui.Cmds<buk.Msg<
 priv fn State.hears(mut s: State, mut k: buk.Kit<Do>, h: buk.Heard) {
     if h.repeat { return }
     let held = Vec.new<str>()
-    if h.mods.ctrl { held.push("Ctrl") }
+    if h.mods.cmd { held.push("Ctrl") }
     if h.mods.opt { held.push("Alt") }
     if h.mods.shift { held.push("Shift") }
     if h.down { if key_name(h.key) is .Some(name) {

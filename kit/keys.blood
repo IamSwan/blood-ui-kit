@@ -54,7 +54,7 @@ pub fn key_field<M: std.Clone>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: s
             match e.kind {
                 .Key { key: pressed, repeat } => {
                     if pressed is .Escape { if repeat { .Take } else if f.end is .Some(m) { .Send(.App(m.clone())) } else { .Take } }
-                    else if pressed is .Tab && !e.mods.ctrl && !e.mods.opt { .Pass }
+                    else if pressed is .Tab && !e.mods.cmd && !e.mods.ctrl && !e.mods.opt { .Pass }
                     else if heard(buk.Heard { key: pressed, mods: e.mods, down: true, repeat }) is .Some(m) { .Send(.App(move m)) }
                     else { .Take }
                 }

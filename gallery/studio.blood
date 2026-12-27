@@ -86,8 +86,8 @@ fn Studio.click(mut x: Studio, px: f32, py: f32) needs { ui.WindowHost } {
     x.rest(20)
 }
 
-/// A key with Ctrl.
-fn Studio.ctrl(mut x: Studio, key: ui.KeyIn, shift: bool = false) needs { ui.WindowHost } { x.key(key, ui.Mods { ctrl: true, cmd: true, shift }) }
+/// A key with Ctrl, which the engine calls `cmd` on Windows.
+fn Studio.ctrl(mut x: Studio, key: ui.KeyIn, shift: bool = false) needs { ui.WindowHost } { x.key(key, ui.Mods { cmd: true, shift }) }
 
 fn Studio.back(mut x: Studio) needs { ui.WindowHost } { x.key(.Tab, ui.Mods { shift: true }) }
 
@@ -180,8 +180,14 @@ fn Studio.heard(x: Studio) -> str {
 
 fn Studio.told(mut x: Studio) -> str { std.mem.replace(mut x.s.told, "") }
 
-/// How far a scroll area whose key ends so is down.
-fn Studio.down(x: Studio, id: ui.Id) -> f32 { x.k.areas.with { mut m => if m.get_view(id) is .Some(a) { a.down } else { 0.0 } } }
+/// How far what scrolls is down, where only one thing does.
+fn Studio.down(x: Studio) -> f32 {
+    x.k.areas.with { mut m =>
+        let down: f32 = 0.0
+        for id in m.keys_view()[0..] { if m.get_view(id) is .Some(a) { if a.there && a.most > 0.0 { down = a.down } } }
+        down
+    }
+}
 
 /// How far text of several lines is down in its box.
 fn Studio.typed_down(x: Studio, id: ui.Id) -> f32 { x.k.typed.with { mut m => if m.get_view(id) is .Some(e) { e.down } else { -1.0 } } }
@@ -204,6 +210,12 @@ fn Studio.shot(mut x: Studio, dir: str, name: str) -> bool needs { ui.WindowHost
 }
 
 /// Another screen of the gallery, once it is there.
+fn Studio.size(mut x: Studio, w: f32, h: f32) needs { ui.WindowHost } {
+    let _ = x.sh.resize(w, h)
+    x.input(.Resize { w, h })
+    x.rest(300)
+}
+
 fn Studio.place(mut x: Studio, i: i64) needs { ui.WindowHost } {
     x.s.place = i
     x.w.invalidate()

@@ -27,7 +27,7 @@ fn screen_open<M: std.Clone>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str
     let id = v.last_id()
     k.screen_now.with { mut n => n = id }
     if s.escape is .Some(m) { v.key(.Escape, ui.Mods {}, .App(m.clone())) }
-    if s.save is .Some(m) { v.key(.Char { ch: 0x73 }, ui.Mods { ctrl: true }, .App(m.clone())) }
+    if s.save is .Some(m) { v.key(.Char { ch: 0x73 }, ui.Mods { cmd: true }, .App(m.clone())) }
     let inner = v.open_col("in", ui.Box { h: .Fill })
     (move g, move inner)
 }
