@@ -1,0 +1,325 @@
+/// The one editor behind every text of the kit: fields, a search, secrets, text of several lines, text to read.
+///
+/// The app owns the text. The kit keeps what goes with it: the cursor, the selection, what can be undone. The engine has
+/// a text field of its own, but it shows a selection in blue, can't hide a secret, and has no lines on Windows.
+namespace buk
+
+/// The text before a change, for Ctrl+Z.
+struct Was { text: str, anchor: u64, caret: u64 }
+
+/// What joins the change before it to one step of Ctrl+Z.
+@derive(Copy, Eq)
+enum Joins { Nothing, Typing, Back, Ahead }
+
+/// What a press selects while the pointer moves.
+@derive(Copy, Eq)
+enum Press { Up, Letters, Words, Lines }
+
+/// The editor of one text. Offsets are bytes, between two whole characters.
+struct Typed {
+    text: str = ""
+    anchor: u64 = 0
+    caret: u64 = 0
+    /// Where Up and Down try to stay, across lines of any length; below 0: where the cursor is.
+    goal: f32 = -1.0
+    /// How far text of several lines has moved up in its box.
+    down: f32 = 0.0
+    undo: Vec<buk.Was> = []
+    redo: Vec<buk.Was> = []
+    joins: buk.Joins = .Nothing
+    joined_ns: u64 = 0
+    press: buk.Press = .Up
+    /// What the press selected at first: it stays selected while the pointer moves.
+    press_from: u64 = 0
+    press_to: u64 = 0
+    /// Text an input method is still working on. It stands at the cursor and belongs to the app only once it is done.
+    marked: str = ""
+    /// The eye of a secret is open.
+    shown: bool = false
+    /// It has one line: Tab selects all of it.
+    one: bool = true
+}
+
+/// How a text behaves.
+@derive(Copy)
+struct Manner {
+    /// Enter breaks the line and long lines break by themselves.
+    lines: bool = false
+    /// It can be selected and copied, not changed.
+    read_only: bool = false
+    /// A secret nobody may see now.
+    masked: bool = false
+}
+
+/// A line on show: its bytes, without the break at its end.
+@derive(Copy, Eq)
+struct Line { from: u64, to: u64 }
+
+const UNDO_STEPS: u64 = 100
+const JOIN_NS: u64 = 1000000000
+/// What stands for a character of a secret.
+const DOT: str = "\u{25cf}"
+
+fn Typed.low(e: buk.Typed) -> u64 { std.num.min(e.anchor, e.caret) }
+fn Typed.high(e: buk.Typed) -> u64 { std.num.max(e.anchor, e.caret) }
+
+/// The app may set another text at any time: then there is nothing left to undo.
+fn Typed.follow(mut e: buk.Typed, text: str) {
+    if e.text == text { return }
+    e.text = text.clone()
+    e.undo.clear()
+    e.redo.clear()
+    e.joins = .Nothing
+    e.anchor = text.len
+    e.caret = text.len
+    e.shown = false
+}
+
+/// The character edge before `at`, and the one after it.
+fn before(text: str, at: u64) -> u64 { if at == 0 { 0 } else { ui.doc.boundary(text, at - 1, .Before) } }
+fn after(text: str, at: u64) -> u64 { if at >= text.len { text.len } else { ui.doc.boundary(text, at + 1, .After) } }
+
+/// 0 for a space, 1 for a letter or a number, 2 for a sign, 3 for a line break.
+priv fn sort_at(text: str, at: u64) -> u8 {
+    let c = std.text.decode_char(text, at).c
+    if c == '\n' { 3 } else if c == ' ' || c == '\t' || c == 0xa0 { 0 }
+    else if c >= 128 || c == '_' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' { 1 } else { 2 }
+}
+
+/// Where Ctrl and an arrow go: to the start of a word.
+fn word_before(text: str, from: u64) -> u64 {
+    let at = from
+    while at > 0 && (sort_at(text, before(text, at)) == 0 || sort_at(text, before(text, at)) == 3) { at = before(text, at) }
+    if at == 0 { return 0 }
+    let kind = sort_at(text, before(text, at))
+    while at > 0 && sort_at(text, before(text, at)) == kind { at = before(text, at) }
+    at
+}
+
+fn word_after(text: str, from: u64) -> u64 {
+    let at = from
+    if at >= text.len { return text.len }
+    let kind = sort_at(text, at)
+    if kind == 1 || kind == 2 { while at < text.len && sort_at(text, at) == kind { at = after(text, at) } }
+    while at < text.len && (sort_at(text, at) == 0 || sort_at(text, at) == 3) { at = after(text, at) }
+    at
+}
+
+/// The word, the spaces or the signs around `at`: what a double click selects.
+fn word_at(text: str, at: u64) -> (u64, u64) {
+    if text.len == 0 { return (0, 0) }
+    let on = if at >= text.len || (sort_at(text, at) != 1 && at > 0 && sort_at(text, before(text, at)) == 1) { before(text, at) } else { at }
+    let kind = sort_at(text, on)
+    let (from, to) = (on, after(text, on))
+    if kind == 3 { return (from, to) }
+    while from > 0 && sort_at(text, before(text, from)) == kind { from = before(text, from) }
+    while to < text.len && sort_at(text, to) == kind { to = after(text, to) }
+    (from, to)
+}
+
+fn Typed.place(mut e: buk.Typed, to: u64, extend: bool) {
+    e.caret = to
+    if !extend { e.anchor = to }
+    e.goal = -1.0
+    e.joins = .Nothing
+}
+
+/// Puts `with` in place of the bytes from `low` to `high`.
+fn Typed.change(mut e: buk.Typed, low: u64, high: u64, with: str, joins: buk.Joins, now: u64) {
+    if low == high && with.len == 0 { return }
+    let one_step = joins != .Nothing && joins == e.joins && now - e.joined_ns < JOIN_NS && e.undo.len() > 0
+    if !one_step {
+        if e.undo.len() >= UNDO_STEPS { let _ = e.undo.remove(0) ?? buk.Was { text: "", anchor: 0, caret: 0 } }
+        e.undo.push(buk.Was { text: e.text.clone(), anchor: e.anchor, caret: e.caret })
+    }
+    e.redo.clear()
+    let text: str = ""
+    text.push(e.text[0..low])
+    text.push(with)
+    text.push(e.text[high..e.text.len])
+    e.text = move text
+    e.caret = low + with.len
+    e.anchor = e.caret
+    e.goal = -1.0
+    e.joins = joins
+    e.joined_ns = now
+}
+
+priv fn Typed.back(mut e: buk.Typed, redo: bool) {
+    if (if redo { e.redo.len() } else { e.undo.len() }) == 0 { return }
+    let none = buk.Was { text: "", anchor: 0, caret: 0 }
+    let w = if redo { e.redo.pop() ?? none } else { e.undo.pop() ?? none }
+    let now = buk.Was { text: e.text.clone(), anchor: e.anchor, caret: e.caret }
+    if redo { e.undo.push(move now) } else { e.redo.push(move now) }
+    e.text = w.text.clone()
+    e.anchor = w.anchor
+    e.caret = w.caret
+    e.goal = -1.0
+    e.joins = .Nothing
+}
+
+/// Text as it may go in: no control characters, and in one line a break is a space.
+fn fitting(text: str, lines: bool) -> str {
+    let out: str = ""
+    let at: u64 = 0
+    while at < text.len {
+        let c = std.text.decode_char(text, at)
+        at += c.len
+        if c.c == '\r' {
+            if at < text.len && std.text.decode_char(text, at).c == '\n' { at += 1 }
+            out.push(if lines { "\n" } else { " " })
+        } else if c.c == '\n' || c.c == 0x2028 || c.c == 0x2029 { out.push(if lines { "\n" } else { " " }) }
+        else if c.c == '\t' { out.push(if lines { "\t" } else { " " }) }
+        else if c.c >= 32 && (c.c < 127 || c.c >= 160) { out.push_char(c.c) }
+    }
+    out
+}
+
+/// What the text wants of the system.
+@derive(Copy, Eq)
+enum Clip { Nothing, Copy, Cut, Paste }
+
+/// A key that needs no lines on show. False: it is none of the editor's.
+fn Typed.key(mut e: buk.Typed, m: buk.Manner, key: ui.KeyIn, mods: ui.Mods, now: u64, mut clip: buk.Clip) -> bool {
+    let cmd = mods.ctrl || mods.cmd
+    if mods.opt && !cmd { return false }
+    let some = e.anchor != e.caret
+    match key {
+        .Left => {
+            if m.masked && cmd { return true }
+            let to = if cmd { word_before(e.text, e.caret) } else if some && !mods.shift { e.low() } else { before(e.text, e.caret) }
+            e.place(to, mods.shift)
+        }
+        .Right => {
+            if m.masked && cmd { return true }
+            let to = if cmd { word_after(e.text, e.caret) } else if some && !mods.shift { e.high() } else { after(e.text, e.caret) }
+            e.place(to, mods.shift)
+        }
+        .Backspace => {
+            if m.read_only { return false }
+            if m.masked && cmd { return true }
+            let low = if some { e.low() } else if cmd { word_before(e.text, e.caret) } else { before(e.text, e.caret) }
+            e.change(low, e.high(), "", if some { .Nothing } else { .Back }, now)
+        }
+        .Delete => {
+            if m.read_only { return false }
+            if m.masked && cmd { return true }
+            if mods.shift && some && !m.masked {
+                clip = .Cut
+                return true
+            }
+            let high = if some { e.high() } else if cmd { word_after(e.text, e.caret) } else { after(e.text, e.caret) }
+            e.change(e.low(), high, "", if some { .Nothing } else { .Ahead }, now)
+        }
+        .Insert => {
+            if mods.shift && !m.read_only { clip = .Paste } else if cmd && some && !m.masked { clip = .Copy } else { return false }
+        }
+        .Char { ch } => {
+            if !cmd || mods.opt { return false }
+            let c = if ch >= 'A' && ch <= 'Z' { ch + 32 } else { ch }
+            if c == 'a' {
+                e.anchor = 0
+                e.caret = e.text.len
+                e.goal = -1.0
+                e.joins = .Nothing
+            } else if c == 'c' { if some && !m.masked { clip = .Copy } }
+            else if c == 'x' && !m.read_only { if some && !m.masked { clip = .Cut } }
+            else if c == 'v' && !m.read_only { clip = .Paste }
+            else if c == 'z' && !m.read_only { e.back(mods.shift) }
+            else if c == 'y' && !m.read_only { e.back(true) }
+            else { return false }
+        }
+        _ => { return false }
+    }
+    true
+}
+
+/// The lines of `text` in `width`. A line breaks after a space; a word longer than a line breaks where it must.
+fn lay<M>(mut v: ui.View<buk.Msg<M>>, text: str, font: ui.Font, width: f32, breaks: bool) -> Vec<buk.Line> {
+    let out = Vec.new<buk.Line>()
+    if !breaks {
+        out.push(buk.Line { from: 0, to: text.len })
+        return out
+    }
+    let at: u64 = 0
+    loop {
+        let end = at
+        while end < text.len && text.byte(end) != 10 { end += 1 }
+        lay_one(mut v, text, font, width, at, end, mut out)
+        if end >= text.len { break }
+        at = end + 1
+    }
+    out
+}
+
+priv fn lay_one<M>(mut v: ui.View<buk.Msg<M>>, text: str, font: ui.Font, width: f32, start: u64, end: u64, mut out: Vec<buk.Line>) {
+    let from = start
+    loop {
+        if v.measure_text(text[from..end], font) <= width || from >= end {
+            out.push(buk.Line { from, to: end })
+            return
+        }
+        // Word after word, as long as they fit. Spaces at the end of a line hang over it.
+        let to = from
+        let next = from
+        while next < end {
+            let stop = next
+            while stop < end && text.byte(stop) == 32 { stop += 1 }
+            while stop < end && text.byte(stop) != 32 { stop = after(text, stop) }
+            if v.measure_text(text[from..stop], font) > width { break }
+            to = stop
+            next = stop
+        }
+        while to < end && to > from && text.byte(to) == 32 { to += 1 }
+        if to == from {
+            to = after(text, from)
+            while to < end && v.measure_text(text[from..after(text, to)], font) <= width { to = after(text, to) }
+        }
+        out.push(buk.Line { from, to })
+        from = to
+        if from >= end { return }
+    }
+}
+
+/// How far from the start of `text` the bytes before `at` reach.
+fn reach<M>(mut v: ui.View<buk.Msg<M>>, text: str, font: ui.Font, masked: bool, from: u64, at: u64) -> f32 {
+    if at <= from { return 0.0 }
+    if !masked { return v.measure_text(text[from..at], font) }
+    let n: u64 = 0
+    let i = from
+    while i < at {
+        i = after(text, i)
+        n += 1
+    }
+    n.to_f32() * v.measure_text(DOT, font)
+}
+
+/// The place between two characters of a line that is nearest to `x`.
+fn nearest<M>(mut v: ui.View<buk.Msg<M>>, text: str, font: ui.Font, masked: bool, line: buk.Line, x: f32) -> u64 {
+    let edges = Vec.new<u64>()
+    let i = line.from
+    edges.push(i)
+    while i < line.to {
+        i = after(text, i)
+        edges.push(i)
+    }
+    // The last one that is not right of it, then the nearer of that and the next.
+    let (low, high) = (0u64, edges.len() - 1)
+    while low < high {
+        let mid = (low + high + 1) / 2
+        if reach(mut v, text, font, masked, line.from, edges[mid]) <= x { low = mid } else { high = mid - 1 }
+    }
+    if low + 1 < edges.len() {
+        let a = reach(mut v, text, font, masked, line.from, edges[low])
+        let b = reach(mut v, text, font, masked, line.from, edges[low + 1])
+        if b - x < x - a { return edges[low + 1] }
+    }
+    edges[low]
+}
+
+/// The line a place is in. At a soft break it is the line that begins there.
+fn line_of(lines: Vec<buk.Line>, at: u64) -> u64 {
+    let on: u64 = 0
+    for i in 0..lines.len() { if lines[i].from <= at { on = i } }
+    on
+}

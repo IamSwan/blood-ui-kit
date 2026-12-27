@@ -1,0 +1,156 @@
+/// Content that scrolls down, with a thin bar at the right edge once it is higher than its room.
+namespace buk
+
+/// The bar at the right edge of the group that is open: `view` points of `all` are on show, `down` points from the top.
+/// It is 4 points wide and 6 under the pointer. A press beside the thumb brings the thumb there.
+fn thin_bar<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, id: ui.Id, view: f32, all: f32, down: f32, tint: ui.Color) {
+    if all <= view + 0.5 { return }
+    let over = v.style(ui.Style { overlay: true, blocks_input: false })
+    let g = v.open_row("bar-place", ui.Box { h: .Fill, justify: .End, style: over })
+    let lit = lit(mut v, "bar", true, false)
+    let high = k.size_of(v.scope_id().child("bar"), ui.Size { w: 12.0, h: view }).h
+    let track = std.num.max(1.0, high - 8.0)
+    let thumb = std.num.max(28.0, std.num.min(track, track * view / std.num.max(1.0, all)))
+    let travel = std.num.max(1.0, track - thumb)
+    let most = std.num.max(1.0, all - view)
+    let at = std.num.max(0.0, std.num.min(1.0, down / most)) * travel
+    let wide: f32 = if lit > 0.5 { 6.0 } else { 4.0 }
+    let style = v.style(ui.Style { bg: .Some(tint.mix_srgb(k.t.soft, lit)), radius: wide / 2.0 })
+    let bar = v.open_row("bar", ui.Box { w: .Fixed { pt: 12.0 }, h: .Fill, justify: .End, pad: ui.Insets { left: 0.0, top: 4.0 + at, right: 3.0, bottom: 0.0 } })
+    k.note(v.last_id(), "", true)
+    v.rect("thumb", ui.Box { w: .Fixed { pt: wide }, h: .Fixed { pt: thumb }, style })
+    v.end(move bar)
+    v.decorative()
+    v.on_drag { e =>
+        .Some(.Kit(.Bar { id, b: buk.Bar4 { y: e.y - e.rect.y - 4.0, at, thumb, travel, most, start: e.kind is .Start, done: e.kind is .End || e.kind is .Cancel } }))
+    }
+    v.end(move g)
+}
+
+/// A drag of a bar: where the pointer is on its track, and how the bar stood.
+@derive(Copy)
+struct Bar4 { y: f32, at: f32, thumb: f32, travel: f32, most: f32, start: bool, done: bool }
+
+fn Kit.bar_to<M>(mut k: buk.Kit<M>, id: ui.Id, b: buk.Bar4) {
+    if b.done { return }
+    if b.start {
+        let on = b.y - b.at
+        if on >= 0.0 && on <= b.thumb {
+            k.grab = on
+            return
+        }
+        // Pressed beside the thumb: that comes there, by its middle.
+        k.grab = b.thumb / 2.0
+    }
+    let to = std.num.max(0.0, std.num.min(1.0, (b.y - k.grab) / b.travel)) * b.most
+    k.slide_to(id, to, false)
+}
+
+/// Moves a text or a scroll area so that `to` points of it are above the view.
+fn Kit.slide_to<M>(mut k: buk.Kit<M>, id: ui.Id, to: f32, glide: bool) {
+    if k.typed_take(id) is .Some(e) {
+        e.down = to
+        k.typed_put(id, move e)
+    } else { k.slide = .Some(buk.Slide { id, to, glide }) }
+}
+
+@derive(Copy)
+struct Slide { id: ui.Id, to: f32, glide: bool }
+
+/// What the kit knows about a scroll area from the last frame.
+@derive(Copy, Eq)
+struct Area { down: f32 = 0.0, view: f32 = 0.0, most: f32 = 0.0, above: f32 = 8.0, right: f32 = 0.0 }
+
+/// How a scroll area looks.
+@derive(Copy)
+pub struct Scroll {
+    on: buk.Ground = .Page
+    /// What stays in view above a control that Tab leads to: the title of its group.
+    above: f32 = 8.0
+    /// The space around the content; the bar stands in the one at the right.
+    pad: ui.Insets = ui.Insets.zero()
+    gap: f32 = 0.0
+    /// As high as its content, up to this; 0: as high as the room there is.
+    most: f32 = 0.0
+}
+
+/// Content that scrolls down. The wheel scrolls it, and a control that Tab or an arrow leads to comes into view.
+@inline
+pub fn scroll<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, s: buk.Scroll, body: |mut ui.View<buk.Msg<M>>| -> ()) {
+    let g = v.open_stack(key, ui.Box { h: if s.most > 0.0 { .Hug } else { .Fill }, max_h: s.most })
+    let id = v.scope_id().child("content")
+    let inner = v.open_scroll("content", ui.Box { h: if s.most > 0.0 { .Hug } else { .Fill }, max_h: s.most, pad: s.pad, gap: s.gap })
+    body(mut v)
+    v.end(move inner)
+    let a = k.area(id, s.above)
+    thin_bar(k, mut v, id, a.view, a.view + a.most, a.down, if s.on is .Pop { k.t.pop_tone } else { k.t.tone_2 })
+    v.end(move g)
+}
+
+fn Kit.area<M>(k: buk.Kit<M>, id: ui.Id, above: f32) -> buk.Area {
+    k.areas.with { mut m =>
+        let a = if m.get_view(id) is .Some(o) { buk.Area { down: o.down, view: o.view, most: o.most, above, right: o.right } } else { buk.Area { above } }
+        let _ = m.insert(id, a)
+        a
+    }
+}
+
+/// After a frame: how far each area is, the move somebody asked for, and the focus that a key put out of view.
+fn Kit.mind_areas<M>(mut k: buk.Kit<M>, mut w: ui.Scene<buk.Msg<M>>, focused: bool) -> bool {
+    let changed = false
+    let ids = Vec.new<ui.Id>()
+    k.areas.with { mut m => for x in m.keys_view()[0..] { ids.push(x) } }
+    for i in 0..ids.len() {
+        let id = ids[i]
+        let range = w.scroll_range_for(id.bits)
+        let .Some(r) = range else { continue }
+        let old = k.areas.with { mut m => m.get_cloned(id) ?? buk.Area {} }
+        if focused && k.by_key { if k.to_view(w, id, old, r.height, r.most) is .Some(to) { k.slide = .Some(buk.Slide { id, to, glide: !k.t.still }) } }
+        if k.slide is .Some(s) { if s.id == id {
+            k.slide = .None
+            let to = std.num.max(0.0, std.num.min(r.most, s.to))
+            let from = w.eph.scroll_at(id, w.now_ns)
+            let _ = w.eph.scroll_by(id, to - from.x, r.most, w.now_ns)
+            if s.glide && to != from.x { glide(mut w, id, from.x, to, r.most) }
+            changed = true
+        } }
+        let now = buk.Area { down: w.eph.scroll_at(id, w.now_ns).x, view: r.height, most: r.most, above: old.above, right: 0.0 }
+        if now != old {
+            k.areas.with { mut m => { let _ = m.insert(id, now) } }
+            changed = true
+        }
+    }
+    k.slide = .None
+    changed
+}
+
+priv fn glide<M>(mut w: ui.Scene<buk.Msg<M>>, id: ui.Id, from: f32, to: f32, most: f32) {
+    if to == 0.0 { let _ = w.eph.scroll_by(id, 0.01, most, w.now_ns) }
+    for i in 0..w.eph.scroll.len() {
+        let pose = w.eph.scroll_at(id, w.now_ns)
+        pose.x = from
+        if w.eph.scroll[i].id == id { w.eph.scroll[i].y = ui.engine.Sprung.from(.Some(buk.NORMAL.enter), pose, to, w.now_ns, 0.01) }
+    }
+}
+
+/// Where an area goes so that the control with the focus is whole in view. One that would stop close to an edge of the
+/// content goes all the way there.
+priv fn Kit.to_view<M>(k: buk.Kit<M>, w: ui.Scene<buk.Msg<M>>, area: ui.Id, a: buk.Area, view: f32, most: f32) -> Option<f32> {
+    let d = w.slab.v.decl
+    let .Some(at) = d.find(area) else { return .None }
+    let .Some(on) = d.find(k.focus) else { return .None }
+    if on <= at || on >= d.end[at.to_u64()] { return .None }
+    let .Some(outer) = w.rect_of(area) else { return .None }
+    let .Some(r) = w.rect_of(k.focus) else { return .None }
+    let down = w.eph.scroll_at(area, w.now_ns).x
+    let y = r.y - outer.y
+    let room = std.num.max(0.0, view - r.h)
+    let top = y + down
+    let to = down
+    if y < 0.5 { to = std.num.max(0.0, down + y - std.num.min(a.above, room)) }
+    else if y + r.h > view - 0.5 { to = std.num.min(most, down + y + r.h + std.num.min(8.0, room) - view) }
+    else { return .None }
+    if to < down && to < 48.0 && top + r.h <= view { to = 0.0 }
+    if to > down && to > most - 48.0 && top >= most { to = most }
+    if to == down { .None } else { .Some(to) }
+}

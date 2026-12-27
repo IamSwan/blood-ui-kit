@@ -1,10 +1,20 @@
 namespace gallery
 
-@derive(Copy, Eq)
-enum Do { Press { n: u64 }, Place { i: i64 }, Theme }
+enum Do {
+    Nothing
+    Place { i: i64 }
+    Theme
+    Sought { text: str }
+    Named { text: str }
+    Other { text: str }
+    Slide { to: f32 }
+    Both { on: bool }
+    MoveOn { on: bool }
+}
 
-@derive(Copy)
-struct State { n: u64 = 0, place: i64 = 0 }
+struct State { what: Scenery = .App, n: u64 = 0, place: i64 = 0, r: Ref = Ref {} }
+
+fn view(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) { if s.what is .Reference { reference(s, k, mut v) } else { draw(s, k, mut v) } }
 
 fn draw(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
     v.col("app", ui.Box { h: .Fill }) { mut v =>
@@ -22,46 +32,29 @@ fn draw(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
         buk.label(k, mut v, "label", "A label")
         let row = ui.Box { w: .Hug, gap: 8.0, align: .Center }
         v.row("r1", row) { mut v =>
-            buk.button(k, mut v, "a", buk.Button { text: "Save changes", kind: .Main }, .Press { n: 1 })
-            buk.button(k, mut v, "b", buk.Button { text: "Customise", icon: .Sliders }, .Press { n: 2 })
-            buk.button(k, mut v, "c", buk.Button { icon: .Trash, tip: "Delete" }, .Press { n: 3 })
-            buk.button(k, mut v, "d", buk.Button { text: "Discard", kind: .Quiet }, .Press { n: 4 })
-            buk.button(k, mut v, "e", buk.Button { icon: .Close, tip: "Close", kind: .Quiet }, .Press { n: 5 })
-            buk.button(k, mut v, "f", buk.Button { text: "Not now", tip: "Nothing to do", disabled: true }, .Press { n: 6 })
+            buk.button(k, mut v, "a", buk.Button { text: "Save changes", kind: .Main }, .Nothing)
+            buk.button(k, mut v, "b", buk.Button { text: "Customise", icon: .Sliders }, .Nothing)
+            buk.button(k, mut v, "c", buk.Button { icon: .Trash, tip: "Delete" }, .Nothing)
+            buk.button(k, mut v, "d", buk.Button { text: "Discard", kind: .Quiet }, .Nothing)
+            buk.button(k, mut v, "e", buk.Button { icon: .Close, tip: "Close", kind: .Quiet }, .Nothing)
+            buk.button(k, mut v, "f", buk.Button { text: "Not now", tip: "Nothing to do", disabled: true }, .Nothing)
         }
     }
     }
 }
 
 fn update(mut s: State, mut k: buk.Kit<Do>, move m: Do, mut _c: ui.Cmds<buk.Msg<Do>>) {
-    match m { .Press { n } => { s.n = n }, .Place { i } => { s.place = i }, .Theme => { k.want_dark(!k.t.dark) } }
-}
-
-fn shots(dir: str) -> u8 needs { ui.WindowHost, buk.Host, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
-    let files = buk.font_files()?
-    let sh = ui.Window.open(700.0, 420.0, "shots", .Dark, .Headless { scale: ui.BackingScale.Retina2x, min_w_pt: 0.0, min_h_pt: 0.0 })
-    if !sh.is_open() { return 3 }
-    for i in 0..files.len() {
-        if !sh.font(ui.FACE_USER + i.to_u8(), files[i], 0) { return 4 }
+    match move m {
+        .Nothing => { s.n += 1 }
+        .Place { i } => { s.place = i }
+        .Theme => { k.want_dark(!k.t.dark) }
+        .Sought { text } => { s.r.sought = move text }
+        .Named { text } => { s.r.name = move text }
+        .Other { text } => { s.r.other = move text }
+        .Slide { to } => { s.r.slide = to }
+        .Both { on } => { s.r.both = on }
+        .MoveOn { on } => { s.r.move_on = on }
     }
-    let k = buk.Kit.new<Do>(true, true, 700.0, 420.0)
-    defer k.close()
-    let w = ui.Scene.open<buk.Msg<Do>>(256, 700.0, 420.0)
-    let s = State {}
-    let now: u64 = 500000000
-    let ids = [ui.Id.none()]
-    for i in 0u64..6 {
-        now += 1000000000
-        buk.feed(mut w, mut s, mut k, .Tick { now_ns: now }, draw, update)
-        if i >= 1 && i < 4 { buk.feed(mut w, mut s, mut k, .Key { key: .Tab, mods: ui.Mods {} }, draw, update) }
-        if i == 4 { buk.feed(mut w, mut s, mut k, .Move { x: 340.0, y: 300.0 }, draw, update) }
-        let kind = w.step_host_with(s, mut sh) { s, mut v => buk.whole(s, k, mut v, draw) }
-        let _ = sh.present_offscreen(mut w, kind, false)
-        if !sh.screenshot("$dir/s$i.png") { return 5 }
-    }
-    let _ = ids
-    sh.close()
-    0
 }
 
 pub fn main() -> u8 {
@@ -73,7 +66,7 @@ pub fn main() -> u8 {
         let s = State {}
         let fixed = a.len() > 0 && a[0] == "--small"
         let ok = try {
-            buk.run(buk.Look { title: "Gallery", fixed }, mut s, { mut _s, mut _k, mut _w => () }, { mut _s, mut _k, mut _w, mut _c => () }, draw, update)?
+            buk.run(buk.Look { title: "Gallery", fixed }, mut s, { mut _s, mut _k, mut _w => () }, { mut _s, mut _k, mut _w, mut _c => () }, view, update)?
         } catch { std.sys.IoError { .. } => false }
         if !ok { return 1 }
     }

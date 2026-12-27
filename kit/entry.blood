@@ -1,0 +1,529 @@
+/// Everything to type in and to read from: a field, a search, a secret, text of several lines, text to copy.
+namespace buk
+
+/// What `entry` draws: a text in its box, with the cursor and the selection.
+struct Entry {
+    text: str
+    name: str
+    hint: str = ""
+    manner: buk.Manner = buk.Manner {}
+    enabled: bool = true
+    /// Enter tells the app, instead of going on to the dialog.
+    accepts: bool = false
+    /// Escape empties it first.
+    empties: bool = false
+    /// Assistive technology never gets the text, not even while the eye is open.
+    secret: bool = false
+    pad: ui.Insets = ui.Insets.xy(14.0, 0.0)
+    /// The height of a box of one line.
+    high: f32 = 40.0
+    ground: ui.Color = ui.Color.clear()
+}
+
+/// What came of an input.
+enum Said {
+    Edited(str)
+    Accepted
+}
+
+const CARET: f32 = 1.0
+const LINES_LEAST: f32 = 3.0
+const LINES_MOST: f32 = 12.0
+
+/// How high a line of body text is in text of several lines.
+fn text_line() -> f32 { buk.line(buk.TEXT_BODY) }
+
+/// Answers the input the view was asked about.
+fn answered<M>(mut v: ui.View<buk.Msg<M>>, move msg: buk.Msg<M>) {
+    v.reply = .Some(move msg)
+    v.input_reply = ui.engine.INPUT_REPLY_SEND
+}
+
+/// Draws a text and does what an input asks for. The new text comes back once, for the message of the app.
+fn entry<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, b: buk.Entry) -> Option<buk.Said> {
+    let m = b.manner
+    let id = v.scope_id().child(key)
+    let e = k.typed.with { mut all => all.remove(id) } ?? buk.Typed {}
+    e.follow(b.text)
+    e.one = !m.lines
+    let out = entry_with(k, mut v, key, id, b, mut e)
+    k.typed.with { mut all => { let _ = all.insert(id, move e) } }
+    out
+}
+
+priv fn entry_with<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, id: ui.Id, b: buk.Entry, mut e: buk.Typed) -> Option<buk.Said> {
+    let t = k.t
+    let m = b.manner
+    let font = buk.font(.Text, buk.TEXT_BODY)
+    let here = k.focus == id && b.enabled
+    // Text an input method works on stands in the text already, but only for the eye.
+    let marked = here && e.marked != ""
+    let text = if marked { "${e.text[0..e.low()]}${e.marked}${e.text[e.high()..e.text.len]}" } else { e.text.clone() }
+    let caret = if marked { e.low() + e.marked.len } else { e.caret }
+    let (low, high) = if marked { (caret, caret) } else { (e.low(), e.high()) }
+
+    let row = buk.text_line()
+    let size = k.size_of(id, ui.Size { w: 400.0, h: b.high })
+    let room = std.num.max(1.0, size.w - b.pad.left - b.pad.right)
+    let lines = lay(mut v, text, font, room, m.lines)
+    let all = lines.len().to_f32() * row
+    let h: f32 = if !m.lines { b.high } else if m.read_only { all } else {
+        std.num.max(LINES_LEAST * row, std.num.min(LINES_MOST * row, all)) + b.pad.top + b.pad.bottom
+    }
+    let view = h - b.pad.top - b.pad.bottom
+    e.down = std.num.max(0.0, std.num.min(e.down, all - view))
+    // One line moves as far as its cursor needs, and stands still at its start otherwise.
+    let along: f32 = if m.lines || !here { 0.0 } else {
+        let wide = reach(mut v, text, font, m.masked, 0, text.len)
+        let at = reach(mut v, text, font, m.masked, 0, caret)
+        std.num.max(0.0, std.num.min(wide + 2.0 - room, at + 2.0 - room))
+    }
+    let top: f32 = if m.lines { 0.0 - e.down } else { std.f32.floor((view - row) / 2.0) }
+
+    let style = v.style(ui.Style { bg: .Some(b.ground), radius: buk.RADIUS_CARD })
+    let g = v.open_stack(key, ui.Box { h: .Fixed { pt: h }, style, pad: b.pad })
+    // A screen reader hears that a secret is there, not how long it is.
+    let said = if !b.secret { e.text.clone() } else if e.text == "" { "" } else { "$DOT$DOT$DOT$DOT$DOT$DOT$DOT$DOT" }
+    text_mark(mut v, b.name, said, m.lines, m.read_only || !b.enabled)
+    if m.read_only { if k.ringed(id) { ring(k, mut v, id, buk.RADIUS_CONTROL, 6.0, t.ink) } }
+    else if k.focus == id { ring_on(k, mut v, buk.RADIUS_CARD, 0.0, t.ink) }
+    let clip = v.style(ui.Style { clip_children: true })
+    let inner = v.open_stack("text", ui.Box { h: .Fill, style: clip })
+    if text == "" && b.hint != "" {
+        let _ = v.paint_text(b.hint, ui.PaintText { at: ui.Rect { x: 0.0, y: if m.lines { 0.0 } else { top }, w: room, h: row }, color: t.soft, font })
+    }
+    for i in 0..lines.len() {
+        let y = top + i.to_f32() * row
+        if y + row < 0.0 || y > view { continue }
+        let l = lines[i]
+        let (a, z) = (std.num.min(l.to, std.num.max(l.from, low)), std.num.max(l.from, std.num.min(l.to, high)))
+        let from = reach(mut v, text, font, m.masked, l.from, a) - along
+        let to = if z > a { reach(mut v, text, font, m.masked, l.from, z) - along } else { from }
+        if here || m.read_only {
+            // A selected line break is seen as a little space after the line.
+            let more: f32 = if high > l.to && low <= l.to && i + 1 < lines.len() { 4.0 } else { 0.0 }
+            let end = std.num.min(to + more, room)
+            if low < high && end > from {
+                let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: from, y, w: end - from, h: row }, fill: t.ink })
+            }
+        }
+        let selected = low < high && (here || m.read_only)
+        if selected && z > a {
+            piece(mut v, text, m.masked, l.from, a, 0.0 - along, y, row, font, t.ink)
+            piece(mut v, text, m.masked, a, z, from, y, row, font, t.on_ink)
+            piece(mut v, text, m.masked, z, l.to, to, y, row, font, t.ink)
+        } else { piece(mut v, text, m.masked, l.from, l.to, 0.0 - along, y, row, font, t.ink) }
+    }
+    if here {
+        let on = line_of(lines, caret)
+        let x = reach(mut v, text, font, m.masked, lines[on].from, std.num.min(caret, lines[on].to)) - along
+        let y = top + on.to_f32() * row
+        if marked {
+            let from = reach(mut v, text, font, m.masked, lines[on].from, std.num.max(lines[on].from, caret - e.marked.len)) - along
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: from, y: y + row - 2.0, w: x - from, h: 1.0 }, fill: t.ink })
+        }
+        if k.caret_on && (!m.read_only || k.by_key) {
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: std.num.min(x, room - CARET), y, w: CARET, h: row }, fill: t.ink })
+        }
+        k.at_caret.with { mut c => c = .Some((id, ui.Rect { x: x + b.pad.left, y: y + b.pad.top, w: CARET, h: row })) }
+    }
+    v.end(move inner)
+    if m.lines && !m.read_only { thin_bar(k, mut v, id, view, all, e.down, if t.dark { t.lifted_2 } else { t.tone_2 }) }
+    v.end(move g)
+    k.note(id, "", !b.enabled)
+    if !b.enabled { v.describe(ui.DISABLED, "") }
+
+    if !b.enabled || !ui.engine.mark_input_last(mut v) { return .None }
+    let .Some(ev) = ui.engine.take_input_event(mut v) else { return .None }
+    v.input_reply = ui.engine.INPUT_REPLY_PASS
+    let had = e.text.clone()
+    let now = v.now_ns
+    let out: Option<buk.Said> = .None
+    let done = true
+    let follow = true
+    match ev.kind {
+        .Down { button, clicks } => {
+            if !(button is .Left) { return .None }
+            let on = place_at(mut v, text, font, m.masked, lines, ev.x - b.pad.left + along, ev.y - b.pad.top - top, row)
+            if m.masked {
+                e.anchor = 0
+                e.caret = e.text.len
+            } else if clicks == 2 || clicks == 3 {
+                let (from, to) = if clicks == 2 { word_at(e.text, on) } else if m.lines { block_at(e.text, on) } else { (0u64, e.text.len) }
+                e.press = if clicks == 2 { .Words } else { .Lines }
+                e.press_from = from
+                e.press_to = to
+                e.anchor = from
+                e.caret = to
+            } else {
+                e.place(on, ev.mods.shift)
+                e.press = .Letters
+            }
+            e.goal = -1.0
+        }
+        .Move => {
+            if e.press is .Up { return .None }
+            let on = place_at(mut v, text, font, m.masked, lines, ev.x - b.pad.left + along, ev.y - b.pad.top - top, row)
+            let (from, to) = match e.press {
+                .Words => word_at(e.text, on)
+                .Lines => if m.lines { block_at(e.text, on) } else { (0u64, e.text.len) }
+                _ => (on, on)
+            }
+            if e.press is .Letters { e.caret = on }
+            else if from < e.press_from {
+                e.anchor = e.press_to
+                e.caret = from
+            } else {
+                e.anchor = e.press_from
+                e.caret = std.num.max(to, e.press_to)
+            }
+        }
+        .Up { .. } | .Cancel => {
+            e.press = .Up
+            follow = false
+        }
+        .Wheel { dy, .. } => {
+            let to = std.num.max(0.0, std.num.min(e.down + dy, all - view))
+            if m.read_only || !m.lines || to == e.down { return .None }
+            e.down = to
+            follow = false
+        }
+        .Text { text: typed } => {
+            if m.read_only { return .None }
+            e.marked = ""
+            let clean = fitting(typed, m.lines)
+            e.change(e.low(), e.high(), clean, if e.low() == e.high() && clean.len <= 4 { .Typing } else { .Nothing }, now)
+        }
+        .Composing { text: typed, .. } => {
+            if m.read_only { return .None }
+            e.marked = fitting(typed, false)
+        }
+        .Key { key: pressed, .. } => {
+            let clip: buk.Clip = .Nothing
+            match pressed {
+                .Space if !m.read_only && !ev.mods.ctrl && !ev.mods.cmd && !ev.mods.opt => e.change(e.low(), e.high(), " ", .Nothing, now)
+                .Enter => {
+                    if m.lines && !m.read_only { e.change(e.low(), e.high(), "\n", .Nothing, now) }
+                    else if b.accepts { out = .Some(.Accepted) }
+                    else { done = false }
+                }
+                .Escape => {
+                    if b.empties && e.text != "" { e.change(0, e.text.len, "", .Nothing, now) } else { done = false }
+                }
+                .Home | .End | .Up | .Down | .PageUp | .PageDown => {
+                    done = go(mut v, mut e, m, text, font, lines, pressed, ev.mods, view, row)
+                }
+                _ => { done = e.key(m, pressed, ev.mods, now, mut clip) }
+            }
+            if clip is .Copy | .Cut {
+                k.clip.with { mut c => c = .Some(e.text[e.low()..e.high()].clone()) }
+                if clip is .Cut { e.change(e.low(), e.high(), "", .Nothing, now) }
+            }
+            if clip is .Paste { k.paste.with { mut p => p = true } }
+        }
+        _ => { done = false }
+    }
+    if !done { return .None }
+    if follow && m.lines && !m.read_only {
+        // The cursor stays in view.
+        let after_lines = lay(mut v, e.text, font, room, true)
+        let y = line_of(after_lines, e.caret).to_f32() * row
+        let tall = std.num.max(LINES_LEAST * row, std.num.min(LINES_MOST * row, after_lines.len().to_f32() * row))
+        e.down = std.num.max(y + row - tall, std.num.min(e.down, y))
+    }
+    answered(mut v, .Kit(.Typed))
+    if out is .Some(_) { return out }
+    if e.text != had { .Some(.Edited(e.text.clone())) } else { .None }
+}
+
+/// The ring around the group that is open and whose size nobody asked for: the kit knows it after the first frame.
+fn ring_on<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, radius: f32, offset: f32, tint: ui.Color) {
+    let by = offset + buk.FOCUS_WIDTH
+    let _ = v.paint_rect(ui.PaintRect {
+        at: ui.Rect { x: -by, y: -by, w: k.focus_w + 2.0 * by, h: k.focus_h + 2.0 * by }
+        fill: ui.Color.clear(), radius: radius + by, border_w: buk.FOCUS_WIDTH, border_color: tint
+    })
+}
+
+/// Part of a line, as dots when nobody may see it.
+priv fn piece<M>(mut v: ui.View<buk.Msg<M>>, text: str, masked: bool, from: u64, to: u64, x: f32, y: f32, h: f32, font: ui.Font, color: ui.Color) {
+    if from >= to { return }
+    let w = reach(mut v, text, font, masked, from, to)
+    let at = ui.Rect { x, y, w: w + 8.0, h }
+    if !masked {
+        let _ = v.paint_text(text[from..to], ui.PaintText { at, color, font })
+        return
+    }
+    let dots: str = ""
+    let i = from
+    while i < to {
+        i = after(text, i)
+        dots.push(DOT)
+    }
+    let _ = v.paint_text(dots, ui.PaintText { at, color, font })
+}
+
+priv fn place_at<M>(mut v: ui.View<buk.Msg<M>>, text: str, font: ui.Font, masked: bool, lines: Vec<buk.Line>, x: f32, y: f32, row: f32) -> u64 {
+    let on = std.num.max(0, std.num.min(lines.len().to_i64() - 1, std.f32.floor(y / row).to_i64())).to_u64()
+    let at = nearest(mut v, text, font, masked, lines[on], x)
+    // The end of a line that broke by itself is the start of the next one: stay before its last space.
+    if on + 1 < lines.len() && at == lines[on].to && lines[on + 1].from == at && at > lines[on].from { before(text, at) } else { at }
+}
+
+/// The lines between two breaks around `at`.
+priv fn block_at(text: str, at: u64) -> (u64, u64) {
+    let (from, to) = (at, at)
+    while from > 0 && text.byte(from - 1) != 10 { from -= 1 }
+    while to < text.len && text.byte(to) != 10 { to += 1 }
+    (from, to)
+}
+
+/// The keys that go by the lines on show.
+priv fn go<M>(
+    mut v: ui.View<buk.Msg<M>>, mut e: buk.Typed, m: buk.Manner, text: str, font: ui.Font, lines: Vec<buk.Line>, key: ui.KeyIn, mods: ui.Mods,
+    view: f32, row: f32,
+) -> bool {
+    let cmd = mods.ctrl || mods.cmd
+    if mods.opt { return false }
+    let on = line_of(lines, e.caret)
+    if key is .Home | .End {
+        let to = if key is .Home { if cmd { 0 } else { lines[on].from } } else if cmd || on + 1 == lines.len() { e.text.len } else {
+            let soft = lines[on + 1].from == lines[on].to && lines[on].to > lines[on].from
+            if soft { before(e.text, lines[on].to) } else { lines[on].to }
+        }
+        e.place(to, mods.shift)
+        return true
+    }
+    if !m.lines || cmd { return false }
+    let by: i64 = match key {
+        .Up => -1
+        .Down => 1
+        .PageUp => 0 - std.num.max(1, std.f32.floor(view / row).to_i64())
+        _ => std.num.max(1, std.f32.floor(view / row).to_i64())
+    }
+    let goal = if e.goal >= 0.0 { e.goal } else { reach(mut v, text, font, m.masked, lines[on].from, std.num.min(e.caret, lines[on].to)) }
+    let to = on.to_i64() + by
+    let at = if to < 0 { 0u64 } else if to >= lines.len().to_i64() { e.text.len } else {
+        place_at(mut v, text, font, m.masked, lines, goal, to.to_f32() * row, row)
+    }
+    e.place(at, mods.shift)
+    e.goal = goal
+    true
+}
+
+/// Tells assistive technology that the group that is open is a text, and what is in it.
+priv fn text_mark<M>(mut v: ui.View<buk.Msg<M>>, name: str, said: str, lines: bool, read_only: bool) {
+    let node = (v.decl.len() - 1).to_u32()
+    let name_at = v.decl.bytes.len().to_u32()
+    std.buf.push_str(mut v.decl.bytes.items, name)
+    let value_at = v.decl.bytes.len().to_u32()
+    std.buf.push_str(mut v.decl.bytes.items, said)
+    v.decl.has_routes = true
+    v.decl.marks.push(ui.engine.Mark {
+        node, multiline_field: lines, field_label: .Some((name_at, name.len.to_u32()))
+        flags: if read_only { ui.READ_ONLY } else { 0u8 }
+        value_at, value_len: said.len.to_u32()
+    })
+}
+
+/// The line below a field: its help, or the error in its place, and the link at the end of it.
+fn field_line<M: std.Clone>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, help: str, error: str, l: Option<(str, M)>, enabled: bool) {
+    if help == "" && error == "" && l is .None { return }
+    v.spacer("line-gap", .Fixed { pt: 1.0 }, .Fixed { pt: 6.0 })
+    let high = line(buk.TEXT_LABEL)
+    let linked = l is .Some(_)
+    let box = ui.Box { h: if error != "" && linked { .Hug } else { .Fixed { pt: high } }, min_h: high, gap: 5.0 }
+    v.row("line", box) { mut v =>
+        if error != "" {
+            let wide = std.f32.ceil(v.measure_text(error, buk.font(.Text, buk.TEXT_LABEL)))
+            v.row("error", ui.Box { w: if linked { .Fill } else { .Hug }, gap: 6.0, max_w: if linked { wide + 22.0 } else { 0.0 }, align: .Center }) { mut v =>
+                icon(mut v, "icon", .Alert, 15.0, k.t.ink)
+                if linked { words_wrap(mut v, "text", error, .Text, buk.TEXT_LABEL, k.t.ink) }
+                else { words(mut v, "text", error, .Text, buk.TEXT_LABEL, k.t.ink) }
+                v.describe_live_polite()
+            }
+        } else if help != "" {
+            let s = v.style(ui.Style { color: .Some(k.t.soft), font: buk.font(.Text, buk.TEXT_LABEL), opacity: if enabled { 1.0 } else { 0.45 } })
+            let wide = std.f32.ceil(v.measure_text(help, buk.font(.Text, buk.TEXT_LABEL))) + 1.0
+            v.row("help", ui.Box { max_w: if linked { wide } else { 0.0 } }) { mut v => v.text_box("text", help, .Fill, .Fixed { pt: high }, s) }
+        }
+        if l is .Some((text, msg)) {
+            // As high as the line, so that the words stand where they do without it.
+            v.row("link", ui.Box { w: .Hug, h: .Fixed { pt: high }, align: .Center }) { mut v => link(k, mut v, "text", text, true, msg.clone()) }
+        }
+    }
+}
+
+fn ground_of(t: buk.Tokens, on: buk.Ground) -> ui.Color { if on is .Pop { t.pop_tone } else { t.tone } }
+
+/// A text field, 40 points high and 44 in a dialog (`tall`). `help` or else `error` stands below it in words.
+pub struct Field<M> {
+    text: str = ""
+    name: str = ""
+    hint: str = ""
+    error: str = ""
+    /// A line about the field. `error` takes its place.
+    help: str = ""
+    /// Ends that line or the error, and works in a disabled field too.
+    link: Option<(str, M)> = .None
+    tall: bool = false
+    on: buk.Ground = .Page
+    disabled: bool = false
+    /// Enter sends this. Without it, Enter is the main button of the dialog around it.
+    accepted: Option<M> = .None
+}
+
+/// `edited` gives the message for a new text.
+@inline
+pub fn field<M: std.Clone>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, f: buk.Field<M>, edited: |str| -> M) {
+    let new = field_draw(k, mut v, key, f)
+    if new is .Some(text) { answered(mut v, .App(edited(text))) }
+}
+
+fn field_draw<M: std.Clone>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, f: buk.Field<M>) -> Option<str> {
+    let dim = v.style(ui.Style { opacity: if f.disabled { 0.45 } else { 1.0 } })
+    let g = v.open_col(key, ui.Box {})
+    let around = v.open_col("in", ui.Box { style: dim })
+    let said = entry(k, mut v, "box", buk.Entry {
+        text: f.text.clone(), name: if f.error != "" { "${f.name}. ${f.error}" } else { f.name.clone() }, hint: f.hint.clone()
+        enabled: !f.disabled, accepts: f.accepted is .Some(_), high: if f.tall { 44.0 } else { 40.0 }, ground: ground_of(k.t, f.on)
+    })
+    v.end(move around)
+    let new = field_said(mut v, move said, f.accepted)
+    field_line(k, mut v, f.help, f.error, f.link, !f.disabled)
+    v.end(move g)
+    new
+}
+
+priv fn field_said<M: std.Clone>(mut v: ui.View<buk.Msg<M>>, move said: Option<buk.Said>, accepted: Option<M>) -> Option<str> {
+    match move said {
+        .Some(.Edited(text)) => .Some(move text)
+        .Some(.Accepted) => {
+            if accepted is .Some(msg) { answered(mut v, .App(msg.clone())) }
+            .None
+        }
+        .None => .None
+    }
+}
+
+/// Filters while typing. Escape empties it first, then it is the screen's.
+pub struct Search { text: str = "", hint: str = "", on: buk.Ground = .Page, wide: bool = false }
+
+@inline
+pub fn search<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, s: buk.Search, edited: |str| -> M) {
+    let new = search_draw(k, mut v, key, s)
+    if new is .Some(text) { answered(mut v, .App(edited(text))) }
+}
+
+fn search_draw<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, s: buk.Search) -> Option<str> {
+    let hint = if s.hint == "" { k.texts.search.clone() } else { s.hint.clone() }
+    let w: ui.Sizing = if s.wide { .Fill } else { .Fixed { pt: if k.t.narrow { 150.0 } else { 200.0 } } }
+    let g = v.open_stack(key, ui.Box { w, h: .Fixed { pt: 40.0 } })
+    let said = entry(k, mut v, "box", buk.Entry {
+        text: s.text.clone(), name: hint.clone(), hint, empties: true, ground: ground_of(k.t, s.on)
+        pad: ui.Insets { left: 38.0, top: 0.0, right: 12.0, bottom: 0.0 }
+    })
+    v.row("mark", ui.Box { w: .Fixed { pt: 30.0 }, h: .Fill, align: .Center, pad: ui.Insets { left: 12.0, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+        icon(mut v, "icon", .Search, 18.0, k.t.soft)
+    }
+    v.end(move g)
+    if move said is .Some(.Edited(text)) { .Some(move text) } else { .None }
+}
+
+/// A password or a key, drawn as dots. The eye shows it until the focus leaves the field or the text is empty. Hidden it
+/// can't be copied, a screen reader never gets it, and neither keys nor a click go by its words.
+pub struct Secret<M> {
+    text: str = ""
+    name: str = ""
+    hint: str = ""
+    error: str = ""
+    help: str = ""
+    link: Option<(str, M)> = .None
+    tall: bool = false
+    on: buk.Ground = .Page
+    disabled: bool = false
+    accepted: Option<M> = .None
+}
+
+@inline
+pub fn secret<M: std.Clone>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, s: buk.Secret<M>, edited: |str| -> M) {
+    let new = secret_draw(k, mut v, key, s)
+    if new is .Some(text) { answered(mut v, .App(edited(text))) }
+}
+
+fn secret_draw<M: std.Clone>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, s: buk.Secret<M>) -> Option<str> {
+    let high: f32 = if s.tall { 44.0 } else { 40.0 }
+    let dim = v.style(ui.Style { opacity: if s.disabled { 0.45 } else { 1.0 } })
+    let g = v.open_col(key, ui.Box {})
+    let around = v.open_stack("in", ui.Box { h: .Fixed { pt: high }, style: dim })
+    let id = v.scope_id().child("box")
+    let shown = !s.disabled && s.text != "" && k.typed.with { mut all => if all.get_view(id) is .Some(e) { e.shown && e.text == s.text } else { false } }
+    let said = entry(k, mut v, "box", buk.Entry {
+        text: s.text.clone(), name: if s.error != "" { "${s.name}. ${s.error}" } else { s.name.clone() }, hint: s.hint.clone()
+        manner: buk.Manner { masked: !shown }, secret: true, enabled: !s.disabled, accepts: s.accepted is .Some(_), high, ground: ground_of(k.t, s.on)
+        pad: ui.Insets { left: 14.0, top: 0.0, right: 36.0, bottom: 0.0 }
+    })
+    let by = (high - 32.0) / 2.0
+    v.row("eye-place", ui.Box { h: .Fill, justify: .End, pad: ui.Insets { left: 0.0, top: by, right: by, bottom: by } }) { mut v =>
+        let tip = if shown { k.texts.hide.clone() } else { k.texts.show.clone() }
+        eye(k, mut v, "eye", if shown { .EyeOff } else { .Eye }, tip, !s.disabled, id)
+    }
+    v.end(move around)
+    let new = field_said(mut v, move said, s.accepted)
+    field_line(k, mut v, s.help, s.error, s.link, !s.disabled)
+    v.end(move g)
+    new
+}
+
+/// The small button at the right of a field; what it does is the kit's.
+priv fn eye<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, glyph: buk.Icon, tip: str, enabled: bool, field: ui.Id) {
+    let lit = lit(mut v, key, enabled, false)
+    let style = v.style(ui.Style { bg: .Some(k.t.tone_2.with_alpha(lit)), radius: buk.RADIUS_CONTROL })
+    let g = v.open_row(key, ui.Box { w: .Fixed { pt: 32.0 }, h: .Fixed { pt: 32.0 }, align: .Center, justify: .Center, style })
+    let id = v.last_id()
+    k.note(id, tip, !enabled)
+    if enabled { v.on_click(.Kit(.Reveal { id: field })) }
+    v.describe_click_label(tip)
+    ring(k, mut v, id, buk.RADIUS_CONTROL, buk.FOCUS_OFFSET, k.t.ink)
+    icon(mut v, "icon", glyph, 18.0, k.t.soft.mix_srgb(k.t.ink, lit))
+    v.end(move g)
+}
+
+/// Text of several lines. It grows with the text from 3 to 12 lines, then it scrolls. Enter breaks the line, Tab leaves.
+pub struct TextBox<M> {
+    text: str = ""
+    name: str = ""
+    hint: str = ""
+    error: str = ""
+    help: str = ""
+    link: Option<(str, M)> = .None
+    on: buk.Ground = .Page
+    disabled: bool = false
+}
+
+@inline
+pub fn text_box<M: std.Clone>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, b: buk.TextBox<M>, edited: |str| -> M) {
+    let new = text_box_draw(k, mut v, key, b)
+    if new is .Some(text) { answered(mut v, .App(edited(text))) }
+}
+
+fn text_box_draw<M: std.Clone>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, b: buk.TextBox<M>) -> Option<str> {
+    let dim = v.style(ui.Style { opacity: if b.disabled { 0.45 } else { 1.0 } })
+    let g = v.open_col(key, ui.Box {})
+    let around = v.open_col("in", ui.Box { style: dim })
+    let said = entry(k, mut v, "box", buk.Entry {
+        text: b.text.clone(), name: if b.error != "" { "${b.name}. ${b.error}" } else { b.name.clone() }, hint: b.hint.clone()
+        manner: buk.Manner { lines: true }, enabled: !b.disabled, ground: ground_of(k.t, b.on), pad: ui.Insets.xy(14.0, 10.0)
+    })
+    v.end(move around)
+    field_line(k, mut v, b.help, b.error, b.link, !b.disabled)
+    v.end(move g)
+    if move said is .Some(.Edited(text)) { .Some(move text) } else { .None }
+}
+
+/// Text to read, select and copy. It has no ground and is as high as its text; what is around it scrolls.
+pub fn read_text<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, name: str, text: str) {
+    let _ = entry(k, mut v, key, buk.Entry {
+        text: text.clone(), name: name.clone(), manner: buk.Manner { lines: true, read_only: true }, pad: ui.Insets.zero()
+    })
+}

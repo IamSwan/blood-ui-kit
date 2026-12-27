@@ -1,0 +1,119 @@
+/// Every widget at the places the kit's original has them on its reference page, to compare the pictures.
+namespace gallery
+
+struct Ref { name: str = "Midnight rain", other: str = "", sought: str = "", both: bool = true, move_on: bool = false, slide: f32 = 0.4 }
+
+priv fn line_of(gap: f32) -> ui.Box { ui.Box { w: .Hug, gap, align: .Center } }
+
+priv fn ref_buttons(k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>, key: str, on: buk.Ground) {
+    v.col(key, ui.Box { gap: 12.0 }) { mut v =>
+        v.row("a", line_of(8.0)) { mut v =>
+            buk.button(k, mut v, "save", buk.Button { text: "Save changes", kind: .Main }, .Nothing)
+            buk.button(k, mut v, "custom", buk.Button { text: "Customise", icon: .Sliders, on }, .Nothing)
+            buk.button(k, mut v, "delete", buk.Button { icon: .Trash, tip: "Delete", on }, .Nothing)
+            buk.button(k, mut v, "discard", buk.Button { text: "Discard", kind: .Quiet, on }, .Nothing)
+            buk.button(k, mut v, "close", buk.Button { icon: .Close, tip: "Close", kind: .Quiet, on }, .Nothing)
+        }
+        v.row("b", line_of(8.0)) { mut v =>
+            buk.button(k, mut v, "use", buk.Button { text: "Use", kind: .Main, small: true }, .Nothing)
+            buk.button(k, mut v, "again", buk.Button { text: "Try again", small: true, on }, .Nothing)
+            buk.button(k, mut v, "more", buk.Button { icon: .Dots, tip: "More", small: true, on }, .Nothing)
+            buk.button(k, mut v, "save", buk.Button { text: "Save changes", kind: .Main, disabled: true }, .Nothing)
+            buk.button(k, mut v, "custom", buk.Button { text: "Customise", icon: .Sliders, disabled: true, on }, .Nothing)
+        }
+        v.row("c", line_of(8.0)) { mut v =>
+            buk.segments(k, mut v, "theme", buk.Segments { name: "Theme", current: 1, on }, [
+                buk.Choice { text: "Windows" }, buk.Choice { text: "Light" }, buk.Choice { text: "Dark" }
+            ], { _ => .Nothing })
+            buk.segments(k, mut v, "way", buk.Segments { name: "Direction", low: true, on }, [
+                buk.Choice { text: "Right", icon: .Right }, buk.Choice { text: "Left", icon: .Left }, buk.Choice { text: "Up", icon: .Up }
+            ], { _ => .Nothing })
+        }
+        buk.chips(k, mut v, "show", buk.Chips { name: "Show", on }, [
+            buk.Choice { text: "All" }, buk.Choice { text: "Calm" }, buk.Choice { text: "Bright" }, buk.Choice { text: "Reacts to keys", disabled: true }
+        ], { _ => .Nothing })
+    }
+}
+
+fn reference(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
+    let t = k.t
+    let sheet = v.style(ui.Style { bg: .Some(t.sheet), radius: buk.RADIUS_SHEET })
+    let pop = v.style(ui.Style { bg: .Some(t.pop), radius: buk.RADIUS_SHEET })
+    v.row("page", ui.Box { h: .Fill, gap: 40.0, pad: ui.Insets.all(32.0) }) { mut v =>
+        v.col("left", ui.Box { w: .Fixed { pt: 520.0 }, gap: 24.0 }) { mut v =>
+            v.col("words", ui.Box {}) { mut v =>
+                buk.h1(k, mut v, "h1", "Midnight rain")
+                buk.h2(k, mut v, "h2", "Save this look?")
+                buk.group_title(k, mut v, "group", "This computer")
+                buk.h3(k, mut v, "h3", "Colours of the layer")
+                buk.body(k, mut v, "body", "Words say what happens.")
+                buk.soft(k, mut v, "soft", "Soft words say more about it.")
+                buk.label(k, mut v, "label", "Label of a group")
+                v.row("made", line_of(6.0)) { mut v =>
+                    buk.soft(k, mut v, "by", "Made by Tomas.")
+                    buk.link(k, mut v, "link", "Show the original", false, .Nothing)
+                }
+            }
+            ref_buttons(k, mut v, "page-buttons", .Page)
+            v.col("on-sheet", ui.Box { style: sheet, pad: ui.Insets.all(16.0) }) { mut v => ref_buttons(k, mut v, "in", .Sheet) }
+            v.col("on-pop", ui.Box { style: pop, pad: ui.Insets.all(16.0) }) { mut v => ref_buttons(k, mut v, "in", .Pop) }
+        }
+        v.col("middle", ui.Box { w: .Fixed { pt: 560.0 }, gap: 24.0 }) { mut v => ref_middle(s, k, mut v) }
+        v.col("right", ui.Box { w: .Fixed { pt: 360.0 }, gap: 24.0 }) { mut v => ref_right(k, mut v) }
+    }
+}
+
+priv fn ref_middle(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
+    v.row("top", line_of(8.0)) { mut v =>
+        buk.button(k, mut v, "menu", buk.Button { text: "60HE+", icon: .Presets, icon_after: .ChevronDown, kind: .Quiet, strong: true }, .Nothing)
+        buk.search(k, mut v, "search", buk.Search { text: s.r.sought.clone() }, { t => .Sought { text: t.clone() } })
+        buk.button(k, mut v, "delete", buk.Button { text: "Delete" }, .Nothing)
+    }
+    v.col("sliders", ui.Box {}) { mut v =>
+        buk.slider_row(k, mut v, "speed", buk.Slider { name: "Speed", value: s.r.slide, said: "0.4x" }, 87.0, { e => .Slide { to: e.value } })
+        buk.slider_row(k, mut v, "warmth", buk.Slider { name: "Warmth", value: 0.5, both: true, said: "0" }, 87.0, { _ => .Nothing })
+        buk.slider_row(k, mut v, "fade", buk.Slider { name: "Fade", value: 1.0, said: "100%" }, 87.0, { _ => .Nothing })
+        buk.slider_row(k, mut v, "scale", buk.Slider { name: "Scale", said: "0%", disabled: true }, 87.0, { _ => .Nothing })
+    }
+    v.row("switches", line_of(24.0)) { mut v =>
+        buk.switch(k, mut v, "both", buk.Switch { text: "Both ways", checked: s.r.both }, { on => .Both { on } })
+        buk.switch(k, mut v, "move", buk.Switch { text: "Move", checked: s.r.move_on }, { on => .MoveOn { on } })
+        buk.switch(k, mut v, "start", buk.Switch { name: "Start with Windows", checked: true, disabled: true }, { _ => .Nothing })
+    }
+    v.row("fields", ui.Box { gap: 16.0 }) { mut v =>
+        v.col("one", ui.Box { w: .Fixed { pt: 176.0 } }) { mut v =>
+            buk.field(k, mut v, "name", buk.Field { name: "Name", text: s.r.name.clone() }, { t => .Named { text: t.clone() } })
+        }
+        v.col("two", ui.Box {}) { mut v =>
+            buk.field(k, mut v, "name", buk.Field { name: "Name", tall: true, text: s.r.other.clone(), hint: "Name of the look", error: "A look has this name already." },
+                { t => .Other { text: t.clone() } })
+        }
+    }
+    buk.band(k, mut v, "offline", buk.Band { icon: .Alert, text: "Can't reach the presets. These are the ones from your last visit.", action: .Some(("Try again", .Nothing)) })
+    buk.band(k, mut v, "loading", buk.Band { icon: .Clock, text: "Loading presets" })
+}
+
+priv fn ref_right(k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
+    let sheet = v.style(ui.Style { bg: .Some(k.t.sheet), radius: buk.RADIUS_SHEET })
+    v.col("rows", ui.Box { h: .Fixed { pt: 260.0 }, style: sheet }) { mut v =>
+        buk.scroll(k, mut v, "scroll", buk.Scroll { pad: ui.Insets.all(16.0) }) { mut v =>
+            for i in 0u64..14 {
+                v.row_ix(i, ui.Box { h: .Fixed { pt: 32.0 }, align: .Center }) { mut v => buk.soft(k, mut v, "row", "Row ${i + 1}") }
+            }
+        }
+    }
+    buk.empty(k, mut v, "empty", buk.Empty {
+        title: "No looks yet", text: "Save the lighting you like, and it shows up here."
+        main: .Some(("See the presets", .Nothing)), other: .Some(("Import a file", .Nothing))
+    })
+    let icons: [[buk.Icon; 8]; 3] = [
+        [.Presets, .Sliders, .Layers, .Search, .Edit, .Copy, .Trash, .Upload]
+        [.Plus, .Check, .Close, .Alert, .Clock, .Dots, .Undo, .Eye]
+        [.ChevronDown, .ChevronRight, .Left, .Right, .Minimise, .Maximise, .Restore, .None]
+    ]
+    for i in 0u64..3 {
+        v.row_at("icons", i, line_of(20.0)) { mut v =>
+            for n in 0u64..8 { if !(icons[i][n] is .None) { buk.icon(mut v, "i$n", icons[i][n], 18.0, k.t.ink) } }
+        }
+    }
+}

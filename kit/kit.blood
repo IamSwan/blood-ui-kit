@@ -9,7 +9,7 @@ pub enum Msg<M> {
 }
 
 /// What the kit does by itself. Apps never see these.
-@derive(Copy, Eq)
+@derive(Copy)
 pub enum Event {
     Nothing
     /// Tab, or Shift and Tab.
@@ -18,6 +18,12 @@ pub enum Event {
     Focus { id: ui.Id }
     /// A button of the window.
     Pane { what: buk.Pane }
+    /// A text has taken an input.
+    Typed
+    /// The eye of a secret.
+    Reveal { id: ui.Id }
+    /// The bar of something that scrolls was dragged.
+    Bar { id: ui.Id, b: buk.Bar4 }
 }
 
 /// What the kit knows about a control beside what the engine keeps: `draw` tells it.
@@ -75,6 +81,23 @@ pub linear struct Kit<M> {
     holes: Vec<f32> = []
     /// Nothing yet of this type: the messages of an open menu.
     held: std.sync.Mutex<Option<M>>
+    /// The texts to type in: cursor, selection, what can be undone.
+    typed: std.sync.Mutex<Map<ui.Id, buk.Typed>>
+    /// What goes to the clipboard, and whether a text wants what is there.
+    clip: std.sync.Mutex<Option<str>>
+    paste: std.sync.Mutex<bool>
+    /// The cursor blinks from here on.
+    caret_on: bool = true
+    caret_due: u64 = 0
+    /// The text with the cursor and where that is in it, for the window of an input method.
+    at_caret: std.sync.Mutex<Option<(ui.Id, ui.Rect)>>
+    areas: std.sync.Mutex<Map<ui.Id, buk.Area>>
+    slide: Option<buk.Slide> = .None
+    /// Where on the thumb of a bar the pointer holds it.
+    grab: f32 = 0.0
+    ime: ui.ImeCursor = ui.ImeCursor.inactive()
+    /// How big controls were in the last frame, for those that ask.
+    sizes: std.sync.Mutex<Map<ui.Id, ui.Size>>
 }
 
 /// The state of a window of `width` by `height` points before its first frame.
@@ -86,14 +109,26 @@ pub fn Kit.new<M: std.Portable>(dark: bool, still: bool, width: f32, height: f32
         stops: Map.new<ui.Id, ui.Id>()
         moves: std.sync.Mutex.new(false)
         held: std.sync.Mutex.new(Option<M>.None)
+        typed: std.sync.Mutex.new(Map.new<ui.Id, buk.Typed>())
+        clip: std.sync.Mutex.new(Option<str>.None)
+        paste: std.sync.Mutex.new(false)
+        at_caret: std.sync.Mutex.new(Option<(ui.Id, ui.Rect)>.None)
+        areas: std.sync.Mutex.new(Map.new<ui.Id, buk.Area>())
+        sizes: std.sync.Mutex.new(Map.new<ui.Id, ui.Size>())
     }
 }
 
 pub fn Kit.close<M>(move k: buk.Kit<M>) {
-    let buk.Kit { notes, moves, held, .. } = move k
+    let buk.Kit { notes, moves, held, typed, clip, paste, at_caret, sizes, areas, .. } = move k
     let _ = std.sync.Mutex.into_inner(move notes)
     let _ = std.sync.Mutex.into_inner(move held)
     let _ = std.sync.Mutex.into_inner(move moves)
+    let _ = std.sync.Mutex.into_inner(move typed)
+    let _ = std.sync.Mutex.into_inner(move clip)
+    let _ = std.sync.Mutex.into_inner(move paste)
+    let _ = std.sync.Mutex.into_inner(move at_caret)
+    let _ = std.sync.Mutex.into_inner(move sizes)
+    let _ = std.sync.Mutex.into_inner(move areas)
 }
 
 /// Whether `id` shows its focus ring.
@@ -107,6 +142,15 @@ fn Kit.note<M>(k: buk.Kit<M>, id: ui.Id, tip: str, skip: bool, row: ui.Id = ui.N
             if n.skip == skip && n.tip == tip && n.row == row { return }
         } else if !skip && tip == "" && row.is_none() { return }
         let _ = m.insert(id, buk.Note { tip: tip.clone(), skip, row })
+    }
+}
+
+/// The size of `id` in the last frame, `first` before that. The kit draws again when it has changed.
+fn Kit.size_of<M>(k: buk.Kit<M>, id: ui.Id, first: ui.Size) -> ui.Size {
+    k.sizes.with { mut m =>
+        if m.get_view(id) is .Some(s) { return ui.Size { w: s.w, h: s.h } }
+        let _ = m.insert(id, first)
+        first
     }
 }
 

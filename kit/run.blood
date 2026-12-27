@@ -37,6 +37,17 @@ priv fn Kit.take<M>(mut k: buk.Kit<M>, e: buk.Event) {
             k.wants = .Some(id)
         }
         .Pane { what } => { k.pane = .Some(what) }
+        .Typed => { k.caret_due = 0 }
+        .Reveal { id } => {
+            if k.typed_take(id) is .Some(e) {
+                e.shown = !e.shown
+                e.place(e.text.len, false)
+                k.typed_put(id, move e)
+            }
+            k.wants = .Some(id)
+            k.caret_due = 0
+        }
+        .Bar { id, b } => k.bar_to(id, b)
     }
 }
 
@@ -83,6 +94,19 @@ pub fn feed<S, M: std.Clone + std.Storable>(
     k.settle(mut w)
 }
 
+/// Draws one frame of a headless window.
+@inline
+pub fn picture<S, M: std.Clone + std.Storable>(
+    s: S,
+    k: buk.Kit<M>,
+    mut w: ui.Scene<buk.Msg<M>>,
+    mut sh: ui.Window,
+    draw: |S, buk.Kit<M>, mut ui.View<buk.Msg<M>>| -> () from { draw },
+) needs { ui.WindowHost } {
+    let kind = w.step_host_with(s, mut sh) { s, mut v => whole(s, k, mut v, draw) }
+    let _ = sh.present_offscreen(mut w, kind, false)
+}
+
 /// Runs a window until it closes.
 @inline
 pub fn Kit.run<S, M: std.Clone + std.Storable>(
@@ -126,10 +150,34 @@ pub fn Kit.run<S, M: std.Clone + std.Storable>(
         ui.dispatch_commit(mut w, move sink)
         k.mind_window(mut sh, mut w)
         k.settle(mut w)
+        let copied = k.clip.with { mut c => std.mem.replace(mut c, .None) }
+        if copied is .Some(text) {
+            let _ = ui.engine.host_clipboard_write(sh.core.host_handle(), text)
+        }
+        let pastes = k.paste.with { mut p => std.mem.replace(mut p, false) }
+        if pastes {
+            if ui.engine.host_clipboard_read(sh.core.host_handle()) is .Some(text) {
+                feed(mut w, mut s, mut k, .Commit { text: move text }, draw, update)
+            }
+        }
         let kind = w.step_host_with(s, mut sh) { s, mut v => whole(s, k, mut v, draw) }
         let _ = sh.present(mut w, kind, w.wants_frame())
+        k.mind_input(mut sh, w)
         if k.framed { frame_holes(sh, w, mut k.holes) }
         wait = k.patience(w)
+    }
+}
+
+/// Tells the system where the text is that an input method works on.
+priv fn Kit.mind_input<M>(mut k: buk.Kit<M>, mut sh: ui.Window, w: ui.Scene<buk.Msg<M>>) needs { ui.WindowHost } {
+    let at = k.at_caret.with { mut c => c }
+    let cursor = ui.ImeCursor.inactive()
+    if at is .Some((id, r)) { if id == w.focused() {
+        if w.rect_of(id) is .Some(o) { cursor = ui.ImeCursor.at(ui.Rect { x: o.x + r.x, y: o.y + r.y, w: r.w, h: r.h }, 0, 0) }
+    } }
+    if cursor != k.ime {
+        k.ime = cursor
+        let _ = sh.set_ime_cursor(cursor)
     }
 }
 
@@ -139,6 +187,7 @@ priv fn Kit.patience<M>(k: buk.Kit<M>, w: ui.Scene<buk.Msg<M>>) -> u64 {
     let due: u64 = w.now_ns + 1000000000
     if w.next_deadline_ns() is .Some(t) { due = std.num.min(due, t) }
     if k.rest_due > 0 { due = std.num.min(due, k.rest_due) }
+    if k.caret_due > 0 { due = std.num.min(due, k.caret_due) }
     if due <= w.now_ns { 1 } else { (due - w.now_ns) / 1000000 + 1 }
 }
 
@@ -162,11 +211,13 @@ pub fn Kit.settle<M>(mut k: buk.Kit<M>, mut w: ui.Scene<buk.Msg<M>>) {
         changed = true
     }
     let at = w.focused()
+    let new_focus = at != k.focus
     let box = w.rect_of(at) ?? ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
     if at != k.focus && !at.is_none() {
         let row = k.notes.with { mut m => if m.get_view(at) is .Some(n) { n.row } else { ui.NO_KEY } }
         if !row.is_none() { let _ = k.stops.insert(row, at) }
     }
+    if at != k.focus { k.text_focus(at) }
     if at != k.focus || box.w != k.focus_w || box.h != k.focus_h {
         k.focus = at
         k.focus_w = box.w
@@ -174,6 +225,8 @@ pub fn Kit.settle<M>(mut k: buk.Kit<M>, mut w: ui.Scene<buk.Msg<M>>) {
         changed = true
     }
     if k.mind_tip(w) { changed = true }
+    if k.mind_areas(mut w, new_focus) { changed = true }
+    if k.mind_text(w) { changed = true }
     let moving = k.moves.with { mut m => std.mem.replace(mut m, false) }
     if moving { changed = true }
     if changed { w.invalidate() }
@@ -182,6 +235,56 @@ pub fn Kit.settle<M>(mut k: buk.Kit<M>, mut w: ui.Scene<buk.Msg<M>>) {
 priv fn Kit.focus_to<M>(k: buk.Kit<M>, mut w: ui.Scene<buk.Msg<M>>, id: ui.Id) {
     let _ = ui.focus_button(mut w.eph, id)
     let _ = ui.engine.place_field_focus(mut w, id)
+}
+
+const BLINK_NS: u64 = 500000000
+
+/// The focus goes to `to`: a secret that was open closes, and a key selects all of a text of one line.
+priv fn Kit.text_focus<M>(k: buk.Kit<M>, to: ui.Id) {
+    if k.typed_take(k.focus) is .Some(e) {
+        e.shown = false
+        e.marked = ""
+        e.press = .Up
+        k.typed_put(k.focus, move e)
+    }
+    if k.typed_take(to) is .Some(e) {
+        if k.by_key && e.one {
+            e.anchor = 0
+            e.caret = e.text.len
+        }
+        k.typed_put(to, move e)
+    }
+}
+
+fn Kit.typed_take<M>(k: buk.Kit<M>, id: ui.Id) -> Option<buk.Typed> { k.typed.with { mut m => m.remove(id) } }
+fn Kit.typed_put<M>(k: buk.Kit<M>, id: ui.Id, move e: buk.Typed) { k.typed.with { mut m => { let _ = m.insert(id, move e) } } }
+/// The cursor of a text, whether a secret may stay open, and the sizes the widgets asked for.
+priv fn Kit.mind_text<M>(mut k: buk.Kit<M>, w: ui.Scene<buk.Msg<M>>) -> bool {
+    let changed = false
+    let texts = k.typed.with { mut m => m.contains(k.focus) }
+    if !texts { k.caret_due = 0 }
+    else if k.caret_due == 0 {
+        k.caret_on = true
+        k.caret_due = w.now_ns + BLINK_NS
+        changed = true
+    } else if w.now_ns >= k.caret_due {
+        k.caret_on = !k.caret_on
+        k.caret_due = w.now_ns + BLINK_NS
+        changed = true
+    }
+    let ids = Vec.new<ui.Id>()
+    k.sizes.with { mut m => for x in m.keys_view()[0..] { ids.push(x) } }
+    for i in 0..ids.len() {
+        if w.rect_of(ids[i]) is .Some(r) {
+            let old = k.sizes.with { mut m =>
+                let o = m.get_cloned(ids[i]) ?? ui.Size { w: 0.0, h: 0.0 }
+                m.insert(ids[i], ui.Size { w: r.w, h: r.h })
+                o
+            }
+            if old.w != r.w || old.h != r.h { changed = true }
+        }
+    }
+    changed
 }
 
 /// The control Tab goes to: a row of chips or cards is one stop, so its other items are passed.
