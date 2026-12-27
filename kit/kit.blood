@@ -109,6 +109,9 @@ pub linear struct Kit<M> {
     pub shown: bool = true
     /// The app decides what closing does: `close_asked` tells it, the window stays. For an app that goes on in the tray.
     pub asks_close: bool = false
+    /// `turn` comes at least this often, in milliseconds, for a level or another thing that moves by itself. 0 is once a
+    /// second. An app sets it back to 0 when the thing is not in view, or `shown` is false.
+    pub turn_every: u64 = 0
     closing: bool = false
     /// The theme is that of the system.
     follows: bool = false

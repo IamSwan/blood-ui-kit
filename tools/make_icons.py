@@ -1,6 +1,10 @@
-﻿"""The icons of the kit as fonts: every stroke path of icons.txt becomes a filled outline, one font per line weight.
+"""The icons of the kit as fonts: every stroke path of icons.txt becomes a filled outline, one font per line weight.
 
-Usage: python make_icons.py <icons.txt> <out folder>        (needs fontTools and shapely)
+Usage: python make_icons.py <icons.txt> <out folder> [name]        (needs fontTools and shapely)
+
+An app makes its own the same way, with a name of its own, loads them through `Look.fonts` and shows icon n as
+`buk.Icon.Own { face: buk.FACE_APP, code: 0xE000 + n }`.
+
 
 Blood draws no stroked paths of its own on Windows. A glyph takes the colour of the text style it stands in, also under
 the pointer, and is as sharp as text at every scale. Icon n of icons.txt is the character U+E000 + n in every font.
@@ -78,7 +82,7 @@ def glyph(path, weight):
     return pen.glyph()
 
 
-def main(source, out):
+def main(source, out, kit="Kit"):
     icons = [line.split(None, 1) for line in Path(source).read_text("utf-8").splitlines() if line.strip()]
     Path(out).mkdir(parents=True, exist_ok=True)
     for name, weight in WEIGHTS:
@@ -92,9 +96,9 @@ def main(source, out):
         table = builder.font["glyf"]
         builder.setupHorizontalMetrics({g: (UPM, getattr(table[g], "xMin", 0) or 0) for g in order})
         builder.setupHorizontalHeader(ascent=UPM, descent=0)
-        family = f"Kit {name}"
+        family = f"{kit} {name}"
         builder.setupNameTable({"familyName": family, "styleName": "Regular", "uniqueFontIdentifier": family,
-                                "fullName": family, "psName": f"Kit-{name}", "version": "Version 1.0"})
+                                "fullName": family, "psName": f"{kit}-{name}", "version": "Version 1.0"})
         builder.setupOS2(sTypoAscender=UPM, sTypoDescender=0, sTypoLineGap=0, usWinAscent=UPM, usWinDescent=0,
                          sxHeight=UPM, sCapHeight=UPM)
         builder.setupPost()
@@ -105,4 +109,4 @@ def main(source, out):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], sys.argv[2])
+    main(*sys.argv[1:4])

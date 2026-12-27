@@ -338,6 +338,7 @@ priv fn Kit.patience<M>(k: buk.Kit<M>, w: ui.Scene<buk.Msg<M>>) -> u64 {
     if k.rest_due > 0 { due = std.num.min(due, k.rest_due) }
     if k.toasts.due > 0 { due = std.num.min(due, k.toasts.due) }
     if k.caret_due > 0 { due = std.num.min(due, k.caret_due) }
+    if k.turn_every > 0 { due = std.num.min(due, w.now_ns + k.turn_every * 1000000) }
     if due <= w.now_ns { 1 } else { (due - w.now_ns) / 1000000 + 1 }
 }
 

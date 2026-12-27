@@ -18,7 +18,7 @@ fn draw(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
 }
 
 priv fn ask_page(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
-    buk.screen(k, mut v, "ask", buk.Screen { escape: .Some(.Leave) }) { mut v =>
+    buk.screen(k, mut v, "ask", buk.Screen { escape: .Some(.Leave), fades: false }) { mut v =>
         if s.asks_data() {
             buk.head(k, mut v, buk.Head { title: s.page.title.clone(), sub: s.page.text.clone() }) { mut _v => () }
             buk.stage(k, mut v, false) { mut v =>
@@ -44,7 +44,7 @@ priv fn ask_page(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
 }
 
 priv fn work_page(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
-    buk.screen(k, mut v, "work", buk.Screen { escape: .Some(.Leave) }) { mut v =>
+    buk.screen(k, mut v, "work", buk.Screen { escape: .Some(.Leave), fades: false }) { mut v =>
         poster(s, k, mut v)
         buk.dock(k, mut v, buk.Dock { sheet: true }) { mut v =>
             v.col("in", ui.Box { h: .Fill, justify: .Center }) { mut v =>
@@ -55,7 +55,7 @@ priv fn work_page(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
 }
 
 priv fn end_page(key: str, s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
-    buk.screen(k, mut v, key, buk.Screen { escape: .Some(.Leave) }) { mut v =>
+    buk.screen(k, mut v, key, buk.Screen { escape: .Some(.Leave), fades: false }) { mut v =>
         poster(s, k, mut v)
         buk.dock(k, mut v, buk.Dock { sheet: true }) { mut v =>
             v.row("in", ui.Box { h: .Fill, align: .Center, justify: .End }) { mut v => actions(s, k, mut v) }

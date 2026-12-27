@@ -39,3 +39,7 @@ fn app_window(pid: u32) -> u64 needs { Sys } {
 pub fn allow_any_foreground() needs { Sys } {
     if supported() { let _ = Sys.allow_front(0xFFFF_FFFF) }
 }
+/// Wakes the loop of the window, so that `turn` of `buk.run` comes now. Any thread may call it.
+pub fn wake() needs { Sys } {
+    if supported() { Sys.wake_ui() }
+}

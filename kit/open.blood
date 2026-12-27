@@ -15,6 +15,9 @@ pub struct Look {
     /// It opens without showing, for an app that starts in the tray.
     hidden: bool = false
     texts: buk.Texts = buk.Texts {}
+    /// The paths of font files of the app, for `Icon.Own`: the first is the face `buk.FACE_APP`, the next `FACE_APP + 1`.
+    /// `buk.font_file` writes one that is inside the program.
+    fonts: Vec<str> = []
 }
 
 /// The size of a window for one task.
@@ -44,6 +47,9 @@ pub fn run<S, M: std.Clone + std.Storable + std.Portable>(
     defer sh.close()
     for i in 0..files.len() {
         if !sh.font(ui.FACE_USER + i.to_u8(), files[i], 0) { return false }
+    }
+    for i in 0..look.fonts.len() {
+        if !sh.font(FACE_APP + i.to_u8(), look.fonts[i], 0) { return false }
     }
     let k = buk.Kit.new<M>(dark, still, width, height)
     defer k.close()
