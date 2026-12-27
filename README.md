@@ -142,12 +142,13 @@ uses it with the pointer. The pictures are those of Windows but for the smoothin
 |---|---|---|---|
 | Widgets, screens, keys, fonts | yes | yes | yes |
 | Frame of the window | drawn by the kit | the one of the system | the one of the system |
-| Theme and reduced motion of the system | followed while the app runs | followed while the app runs | no: dark until the app says otherwise |
+| Theme of the system | followed while the app runs | followed while the app runs | no: dark until the app says otherwise |
+| Reduced motion of the system | followed while the app runs | read, but not tried | no |
 | Screen readers | tried | not tried | no: Blood has no support |
 | `buk.desktop`: tray, start with the system, one instance | yes | no | no |
 | `installer` | yes | no | no |
 
-In the last two rows native-ui-kit is for Windows only too. There `buk.desktop.supported()` is false and its calls fail with an
+For the last two rows native-ui-kit is for Windows only too. There `buk.desktop.supported()` is false and its calls fail with an
 error; the template then does without them.
 
 `sh tools/unix.sh` fetches Blood if it is missing, then checks, tests and builds. Linux needs what

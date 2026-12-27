@@ -13,7 +13,10 @@ if [ "$(uname -s)" = Darwin ]; then
     swiftc -o out/window tools/window.swift
     out/window $app || true
     screencapture -x "$shots/1-home.png"
-    out/window $app click 222 26; sleep 1
+    # Its bar begins 52 further right than elsewhere, after the buttons of the window.
+    was=$(out/window $app); out/window $app drag 600 26; sleep 1; now=$(out/window $app)
+    echo "dragged by the bar: $was -> $now"; test "$was" != "$now"
+    out/window $app click 274 26; sleep 1
     screencapture -x "$shots/2-settings.png"
     # "Dark", then "System" while the system goes dark and back: the window follows without any input.
     red() { screencapture -x "$1"; set -- $(out/window $app pixel "$1" 20 400); echo "$1"; }

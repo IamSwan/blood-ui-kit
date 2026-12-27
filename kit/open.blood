@@ -42,7 +42,8 @@ pub fn run<S, M: std.Clone + std.Storable + std.Portable>(
     let (sys_dark, still) = system_looks()
     let dark = look.dark ?? sys_dark
     let theme: ui.tokens.Theme = if dark { .Dark } else { .Light }
-    let sh = ui.Window.open(width, height, look.title, theme, .Standard { unified_toolbar: windows, start_hidden: true, min_w_pt, min_h_pt })
+    // On macOS this makes the title bar as high as the bar of the kit: its buttons stand in the middle, and all of it drags.
+    let sh = ui.Window.open(width, height, look.title, theme, .Standard { unified_toolbar: windows || std.os.target_os() == 1, start_hidden: true, min_w_pt, min_h_pt })
     if !sh.is_open() { return false }
     defer sh.close()
     for i in 0..files.len() {

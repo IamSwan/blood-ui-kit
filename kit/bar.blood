@@ -20,7 +20,9 @@ pub fn bar<M>(
     actions: |mut ui.View<buk.Msg<M>>| -> (),
 ) {
     let right: f32 = if k.framed { 0.0 } else { k.t.gutter - 10.0 }
-    let g = v.open_row("bar", ui.Box { h: .Fixed { pt: buk.BAR }, align: .Center, pad: ui.Insets { left: k.t.gutter, top: 0.0, right, bottom: 0.0 } })
+    // The buttons macOS puts over the window end at 72.
+    let left: f32 = if !k.framed && std.os.target_os() == 1 { 92.0 } else { k.t.gutter }
+    let g = v.open_row("bar", ui.Box { h: .Fixed { pt: buk.BAR }, align: .Center, pad: ui.Insets { left, top: 0.0, right, bottom: 0.0 } })
     words(mut v, "name", b.name, .Brand, buk.TEXT_BODY, k.t.ink)
     v.spacer("after-name", .Fixed { pt: 24.0 }, .Fixed { pt: 1.0 })
     let places_row = v.open_row("places", ui.Box { w: .Hug, h: .Fixed { pt: buk.BAR }, align: .Center, gap: 2.0 })

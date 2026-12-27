@@ -1,4 +1,4 @@
-// For unix-window.sh: where the window of a process is, a click in it, a colour of a picture of the screen, and closing it.
+// For unix-window.sh: where the window of a process is, a click in it, a drag, a colour of a picture of the screen, and closing it.
 import AppKit
 
 let a = CommandLine.arguments
@@ -22,6 +22,15 @@ case "click":
     for kind in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
         send(CGEvent(mouseEventSource: nil, mouseType: kind, mouseCursorPosition: at, mouseButton: .left))
     }
+case "drag":
+    let from = CGPoint(x: r.minX + Double(a[3])!, y: r.minY + Double(a[4])!)
+    send(CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: from, mouseButton: .left))
+    send(CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: from, mouseButton: .left))
+    for i in 1...10 {
+        let at = CGPoint(x: from.x + Double(i) * 3, y: from.y + Double(i) * 2)
+        send(CGEvent(mouseEventSource: nil, mouseType: .leftMouseDragged, mouseCursorPosition: at, mouseButton: .left))
+    }
+    send(CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: CGPoint(x: from.x + 30, y: from.y + 20), mouseButton: .left))
 case "close":
     // Command and W.
     for down in [true, false] {
