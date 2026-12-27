@@ -20,6 +20,7 @@ jobs:
           if ((Get-FileHash $zip).Hash -ne $sum) { throw 'The download is not what the release says.' }
           Expand-Archive $zip "$env:RUNNER_TEMP\blood"
           (Get-ChildItem "$env:RUNNER_TEMP\blood" -Recurse -Filter blood.exe | Select-Object -First 1).DirectoryName >> $env:GITHUB_PATH
+      - run: blood pkg fetch
       - run: blood check gallery
       - run: blood check template
       - run: blood check installer

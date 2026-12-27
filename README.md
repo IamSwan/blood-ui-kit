@@ -27,6 +27,7 @@ that version on Windows 11.
 - For the installer: [Inno Setup 6](https://jrsoftware.org/isdl.php).
 
 ```
+blood pkg fetch                                  # once: the packages of Blood the kit uses
 blood build gallery.main -o out\gallery.exe      # every widget, and one screen of each kind
 blood build app.main -o out\app.exe              # the template
 installer\build.ps1                              # the sample setup, into out\setup
