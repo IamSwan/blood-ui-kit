@@ -49,9 +49,14 @@ enum Inside<M> {
 
 struct Held<M> { owner: ui.Id, inside: buk.Inside<M> }
 
+/// What was turned off closes what it had opened.
+fn Kit.turned_off<M>(k: buk.Kit<M>, id: ui.Id) { if k.is_open(id) { k.close_wish.with { mut x => x = id } } }
+
 pub fn Kit.is_open<M>(k: buk.Kit<M>, id: ui.Id) -> bool { if k.open is .Some(o) { o.id == id } else { false } }
 
-fn Kit.hold<M: std.Storable>(k: buk.Kit<M>, move h: buk.Held<M>) { k.held.with { mut m => { let _ = std.mem.replace(mut m, .Some(move h)) } } }
+fn Kit.hold<M: std.Storable>(k: buk.Kit<M>, move h: buk.Held<M>) {
+    k.held.with { mut m => { let _ = std.mem.replace(mut m, .Some(move h)) } }
+}
 
 /// Closes what is open; the focus goes back to what had it.
 pub fn Kit.shut<M>(mut k: buk.Kit<M>) {
@@ -75,7 +80,8 @@ pub fn menu_button<M: std.Storable>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, k
     let id = v.scope_id().child(key)
     let name = if b.text == "" { b.tip.clone() } else { b.text.clone() }
     menu_button_face(k, mut v, key, id, b)
-    if k.is_open(id) {
+    if b.disabled { k.turned_off(id) }
+    else if k.is_open(id) {
         let sends = Vec.new<M>()
         for i in 0..m.rows.len() { sends.push(picked(i.to_i64())) }
         if m.name == "" { m.name = move name }
@@ -97,7 +103,7 @@ fn menu_button_face<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, id: 
 /// open.
 @inline
 pub fn context_menu<M: std.Storable>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, menu: || -> buk.Menu, picked: |i64| -> M) {
-    let id = v.last_id()
+    let id = just_closed(v)
     context_ways(mut v, id)
     if k.is_open(id) {
         let m = menu()
@@ -106,6 +112,9 @@ pub fn context_menu<M: std.Storable>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, 
         k.hold(buk.Held { owner: id, inside: .Menu { m: move m, sends: move sends } })
     }
 }
+
+/// The control declared last. `last_id` would be the last thing in it.
+fn just_closed<M>(v: ui.View<buk.Msg<M>>) -> ui.Id { if ui.last_scoped_node(v) is .Some(n) { v.decl.id[n.to_u64()] } else { ui.NO_KEY } }
 
 fn context_ways<M>(mut v: ui.View<buk.Msg<M>>, id: ui.Id) {
     v.on_key(.F { n: 10 }, ui.Mods { shift: true }, .Kit(.MenuKey { id }))
@@ -317,5 +326,5 @@ fn Kit.mind_open<M>(mut k: buk.Kit<M>, w: ui.Scene<buk.Msg<M>>) -> bool {
 /// What was taken out to be drawn, unless something newer is there.
 priv fn Kit.hold_back<M: std.Storable>(k: buk.Kit<M>, move h: buk.Held<M>) {
     let newer = k.held.with { mut m => m is .Some(_) }
-    if !newer { k.hold(move h) }
+    if !newer { k.held.with { mut m => { let _ = std.mem.replace(mut m, .Some(move h)) } } }
 }

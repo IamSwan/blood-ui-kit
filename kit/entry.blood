@@ -22,6 +22,8 @@ struct Entry {
     radius: f32 = buk.RADIUS_CARD
     /// The text stands in the middle.
     centre: bool = false
+    /// A click that brings the focus selects all of it.
+    whole: bool = false
     /// Down leads here, from a text of one line.
     below: ui.Id = ui.NO_KEY
 }
@@ -164,7 +166,7 @@ priv fn entry_with<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, id: u
         .Down { button, clicks } => {
             if !(button is .Left) { return .None }
             let on = place_at(mut v, text, font, m.masked, lines, ev.x - b.pad.left + along, ev.y - b.pad.top - top, row)
-            if m.masked {
+            if m.masked || (b.whole && k.focus != id) {
                 e.anchor = 0
                 e.caret = e.text.len
             } else if clicks == 2 || clicks == 3 {

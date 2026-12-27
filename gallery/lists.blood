@@ -37,8 +37,9 @@ priv fn long_list(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
     section(k, mut v, "long", "A long list") { mut v =>
         let box = sheet_box(k, mut v, 8.0)
         v.col("sheet", box) { mut v =>
-            buk.list(k, mut v, "entries", buk.List { name: "Pictures", on: .Sheet, count: ENTRIES + added, row_height: 52.0, current: now, keep: true },
+            buk.list(k, mut v, "entries", buk.List { name: "Pictures", on: .Sheet, count: ENTRIES + added, row_height: 52.0, current: now, keep: true, has_menu: s.flag("entries", false) },
                 { i => entry_heads(i, added) }, { i, pressed => .Entry { i, pressed } }, { i => buk.ListRow { name: entry_at(i, added).name } }) { move look, mut v => entry_row(s, k, mut v, look) }
+            if s.flag("entries", false) { buk.list_menu(k, mut v, { _ => buk.Menu { rows: [buk.Row { text: "Open" }, buk.Row { text: "Delete" }] } }, { i, n => .Say { what: "menu$i-$n" } }) }
         }
         v.row("buttons", line_of(8.0)) { mut v =>
             buk.button(k, mut v, "add", buk.Button { text: "Add one on top", small: true }, .AddEntry)
@@ -63,7 +64,7 @@ priv fn pick_several(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
     section(k, mut v, "several", "Pick several") { mut v =>
         let box = sheet_box(k, mut v, 14.0)
         v.col("sheet", box) { mut v =>
-            buk.pick_list(k, mut v, "languages", buk.Picks { name: "Languages", on: .Sheet, entries: s.languages.clone() }, { i => .Language { i } }, .NoLanguages)
+            buk.pick_list(k, mut v, "languages", buk.Picks { name: "Languages", on: .Sheet, fill: true, entries: s.languages.clone() }, { i => .Language { i } }, .NoLanguages)
         }
         v.row("a", line_of(8.0)) { mut v =>
             buk.pick_button(k, mut v, "languages", buk.PickButton { none: "No language", picks: buk.Picks { name: "Languages", entries: s.languages.clone() } }, { i => .Language { i } }, .NoLanguages)

@@ -10,13 +10,13 @@ fn thin_bar<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, id: ui.Id, view: f32, 
     let lit = lit(mut v, "bar", true, false)
     let high = k.size_of(v.scope_id().child("bar"), ui.Size { w: 12.0, h: view }).h
     let track = std.num.max(1.0, high - 8.0)
-    let thumb = std.num.max(28.0, std.num.min(track, track * view / std.num.max(1.0, all)))
+    let thumb = std.f32.round(std.num.max(28.0, std.num.min(track, track * view / std.num.max(1.0, all))))
     let travel = std.num.max(1.0, track - thumb)
     let most = std.num.max(1.0, all - view)
     let at = std.num.max(0.0, std.num.min(1.0, down / most)) * travel
     let wide: f32 = if lit > 0.5 { 6.0 } else { 4.0 }
     let style = v.style(ui.Style { bg: .Some(tint.mix_srgb(k.t.soft, lit)), radius: wide / 2.0 })
-    let bar = v.open_row("bar", ui.Box { w: .Fixed { pt: 12.0 }, h: .Fill, justify: .End, pad: ui.Insets { left: 0.0, top: 4.0 + at, right: 3.0, bottom: 0.0 } })
+    let bar = v.open_row("bar", ui.Box { w: .Fixed { pt: 12.0 }, h: .Fill, justify: .End, pad: ui.Insets { left: 0.0, top: 4.0 + std.f32.round(at), right: 3.0, bottom: 0.0 } })
     k.note(v.last_id(), "", true)
     v.rect("thumb", ui.Box { w: .Fixed { pt: wide }, h: .Fixed { pt: thumb }, style })
     v.end(move bar)
@@ -110,6 +110,7 @@ fn Kit.mind_areas<M>(mut k: buk.Kit<M>, mut w: ui.Scene<buk.Msg<M>>, focused: bo
     k.areas.with { mut m => for x in m.keys_view()[0..] { ids.push(x) } }
     let row = k.row_at.with { mut r => std.mem.replace(mut r, .None) }
     if row is .Some(_) { k.slide = row }
+    let part = k.part.with { mut p => std.mem.replace(mut p, .None) }
     if k.row_wish is .Some(_) { if row is .Some(_) { k.row_wish = .None } }
     for i in 0..ids.len() {
         let id = ids[i]
@@ -122,7 +123,7 @@ fn Kit.mind_areas<M>(mut k: buk.Kit<M>, mut w: ui.Scene<buk.Msg<M>>, focused: bo
         if !old.there { k.slide = .Some(buk.Slide { id, to: if old.keep { old.down } else { 0.0 }, glide: false }) }
         // A window that got lower must not hide what has the focus.
         let shrunk = old.there && r.height < old.view && k.in_view(w, id, old)
-        if focused && k.by_key || shrunk { if k.to_view(w, id, old, r.height, r.most) is .Some(to) { k.slide = .Some(buk.Slide { id, to, glide: !k.t.still }) } }
+        if focused && k.by_key || shrunk || part is .Some(_) { if k.to_view(w, id, old, r.height, r.most, part) is .Some(to) { k.slide = .Some(buk.Slide { id, to, glide: !k.t.still }) } }
         if k.slide is .Some(s) { if s.id == id {
             k.slide = .None
             let to = std.num.max(0.0, std.num.min(r.most, s.to))
@@ -160,7 +161,7 @@ priv fn Kit.in_view<M>(k: buk.Kit<M>, w: ui.Scene<buk.Msg<M>>, area: ui.Id, a: b
 
 /// Where an area goes so that the control with the focus is whole in view. One that would stop close to an edge of the
 /// content goes all the way there.
-priv fn Kit.to_view<M>(k: buk.Kit<M>, w: ui.Scene<buk.Msg<M>>, area: ui.Id, a: buk.Area, view: f32, most: f32) -> Option<f32> {
+priv fn Kit.to_view<M>(k: buk.Kit<M>, w: ui.Scene<buk.Msg<M>>, area: ui.Id, a: buk.Area, view: f32, most: f32, part: Option<(ui.Id, ui.Rect)>) -> Option<f32> {
     let d = w.slab.v.decl
     let .Some(at) = d.find(area) else { return .None }
     let .Some(on) = d.find(k.focus) else { return .None }
@@ -170,6 +171,7 @@ priv fn Kit.to_view<M>(k: buk.Kit<M>, w: ui.Scene<buk.Msg<M>>, area: ui.Id, a: b
     // Of a large card the words under the picture come into view as well.
     let i = on.to_u64()
     if i > 0 { if d.id[i - 1].child("face") == k.focus { r = w.rect_of(d.id[i - 1]) ?? r } }
+    if part is .Some((id, p)) { if id == k.focus { r = ui.Rect { x: r.x + p.x, y: r.y + p.y, w: p.w, h: p.h } } }
     let down = w.eph.scroll_at(area, w.now_ns).x
     let y = r.y - outer.y
     let room = std.num.max(0.0, view - r.h)

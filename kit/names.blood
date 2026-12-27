@@ -65,3 +65,10 @@ fn hear<M>(mut w: ui.Scene<buk.Msg<M>>, fresh: bool) {
         w.slab.v.decl.text_len[l.at] = l.text_len
     }
 }
+
+/// Says that the control just closed is on or off. The engine's `describe_switch` does nothing for a control made of boxes.
+fn on_or_off<M>(mut v: ui.View<buk.Msg<M>>, checked: bool) {
+    let .Some(node) = ui.last_scoped_node(v) else { return }
+    ui.engine.insert_mark_sorted(mut v.decl, ui.engine.Mark { node, is_switch: true, flags: if checked { ui.CHECKED } else { 0u8 }, value_at: 0u32, value_len: 0u32 })
+    v.memo_edit(node.to_u64())
+}

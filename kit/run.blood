@@ -38,6 +38,7 @@ priv fn Kit.take<M>(mut k: buk.Kit<M>, w: ui.Scene<buk.Msg<M>>, e: buk.Event) {
         .Tab { back } => { k.tab = .Some(back) }
         .Focus { id } => {
             k.by_key = true
+            k.same_text = true
             k.wants = .Some(id)
         }
         .Open { id } => {
@@ -147,6 +148,7 @@ pub fn feed<S, M: std.Clone + std.Storable>(
     draw: |S, buk.Kit<M>, mut ui.View<buk.Msg<M>>| -> () from { draw },
     update: |mut S, mut buk.Kit<M>, move M, mut ui.Cmds<buk.Msg<M>>| -> () from { update },
 ) {
+    if meta.repeat { if input is .Key { key, .. } { if k.holds(key) { return } } }
     let meta = ui.engine.InputMeta { mods: if input is .Key { mods, .. } { mods } else { meta.mods }, time_ns: w.now_ns, ..meta }
     let (drv, pump) = ui.engine.InputDriver.begin_input_with_meta(mut w, input, 0, meta)
     loop {
@@ -164,6 +166,29 @@ pub fn feed<S, M: std.Clone + std.Storable>(
     }
     k.settle(mut w)
     k.tell_late(mut s, mut w, update)
+}
+
+/// Whether a key that is held down does nothing more: Enter, Space and Escape do their work once. In a text of several
+/// lines, Enter goes on.
+fn Kit.holds<M>(k: buk.Kit<M>, key: ui.KeyIn) -> bool {
+    let (text, lines) = k.typed.with { mut m => if m.get_view(k.focus) is .Some(e) { (true, !e.one) } else { (false, false) } }
+    match key {
+        .Escape => true
+        .Enter => !lines
+        .Space => !text
+        .Char { ch } => ch == 0x20 && !text
+        _ => false
+    }
+}
+
+priv fn Kit.holds_event<M>(k: buk.Kit<M>, e: ui.engine.HostEvent) -> bool {
+    let code = if e.kind == ui.engine.EV_KEY { e.a } else if e.kind == ui.engine.EV_TEXT || e.kind == ui.engine.EV_COMMIT { e.b } else { 0 }
+    match code {
+        13 => k.holds(.Enter)
+        27 => k.holds(.Escape)
+        32 => k.holds(.Space)
+        _ => false
+    }
 }
 
 /// Gives the app the messages that came of no input.
@@ -213,6 +238,7 @@ pub fn Kit.run<S, M: std.Clone + std.Storable>(
         let n = sh.poll_window(wait, mut events, mut w, ui.OutlineText {})
         let alive = true
         for i in 0..n {
+            if (events[i].mods & ui.engine.MOD_REPEAT) != 0 && k.holds_event(events[i]) { continue }
             let (drv, pump) = ui.engine.RouteDriver.begin_step(mut sh, events[i], mut w)
             loop {
                 match move pump {
@@ -376,6 +402,7 @@ pub fn Kit.settle<M: std.Clone + std.Storable>(mut k: buk.Kit<M>, mut w: ui.Scen
     if k.mind_text(w) { changed = true }
     let moving = k.moves.with { mut m => std.mem.replace(mut m, false) }
     if moving { changed = true }
+    k.same_text = false
     if changed { w.invalidate() }
 }
 
@@ -401,13 +428,14 @@ priv fn Kit.text_focus<M>(mut k: buk.Kit<M>, to: ui.Id) {
         k.typed_put(k.focus, move e)
     }
     if k.typed_take(to) is .Some(e) {
-        if (k.by_key || k.whole_text) && e.one {
+        if ((k.by_key && !k.same_text) || k.whole_text) && e.one {
             e.anchor = 0
             e.caret = e.text.len
         }
         k.typed_put(to, move e)
     }
     k.whole_text = false
+    k.same_text = false
 }
 
 fn Kit.typed_take<M>(k: buk.Kit<M>, id: ui.Id) -> Option<buk.Typed> { k.typed.with { mut m => m.remove(id) } }

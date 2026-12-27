@@ -9,6 +9,8 @@ pub struct Picks {
     name: str = ""
     entries: Vec<buk.Pick> = []
     on: buk.Ground = .Page
+    /// It takes all the height of a place that is higher than it needs.
+    fill: bool = false
 }
 
 /// What a pick list is about to show. The entries that were chosen when it opened stand first. A check moves no row; the
@@ -66,7 +68,7 @@ pub fn pick_list<M: std.Clone>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: s
 }
 
 fn pick_list_draw<M: std.Clone>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, p: buk.Picks, sends: Vec<M>, cleared: M) {
-    let g = v.open_col(key, ui.Box { h: .Fixed { pt: picks_high(p) }, gap: 8.0 })
+    let g = v.open_col(key, ui.Box { h: if p.fill { .Fill } else { .Fixed { pt: picks_high(p) } }, gap: 8.0 })
     let id = v.scope_id()
     let field = id.child("search").child("box")
     let list = id.child("rows").child("list")
@@ -101,7 +103,7 @@ fn pick_list_draw<M: std.Clone>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: 
 priv fn pick_rows<M: std.Clone>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, id: ui.Id, me: ui.Id, field: ui.Id, p: buk.Picks, s: buk.Sorted, sends: Vec<M>) {
     let l = buk.List { name: p.name.clone(), count: s.order.len(), row_height: PICK_ROW, current: s.at, on: p.on, above: field, checks: true }
     let g = v.open_stack("list", ui.Box { h: .Fill })
-    let now = list_now(k, me, "", l, { _ => false })
+    let now = list_now(k, me, "", l, { _ => false }, { _ => buk.ListRow {} })
     let bar = k.area(now.area, 0.0)
     let content = list_open(k, mut v, l, now, bar)
     let width = k.size_of(me, ui.Size { w: 280.0, h: 0.0 }).w - 24.0 - 30.0 - if bar.most > 0.0 { 14.0 } else { 0.0 }
@@ -164,7 +166,8 @@ pub struct PickButton {
 pub fn pick_button<M: std.Clone + std.Storable>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, move b: buk.PickButton, toggled: |i64| -> M, move cleared: M) {
     let id = v.scope_id().child(key)
     pick_button_face(k, mut v, key, id, b)
-    if k.is_open(id) {
+    if b.disabled { k.turned_off(id) }
+    else if k.is_open(id) {
         let sends = Vec.new<M>()
         for i in 0..b.picks.entries.len() { sends.push(toggled(i.to_i64())) }
         let buk.PickButton { picks, .. } = move b

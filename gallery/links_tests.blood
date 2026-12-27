@@ -1,0 +1,155 @@
+/// The link under a field, a secret field and a text box.
+namespace gallery
+
+priv fn links_page(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
+    let help = s.text("help", "Create a key on the site")
+    let error = s.text("error", "")
+    let linked = s.flag("linked", true)
+    v.col("page", ui.Box { h: .Fill, gap: 20.0, pad: ui.Insets.all(20.0) }) { mut v =>
+        let f: buk.Field<Do> = buk.Field { name: "Key", text: s.text("key", ""), help: help.clone(), error: error.clone(), disabled: s.flag("off", false), link: if linked { .Some(("Open the site", .Say { what: "field" })) } else { .None } }
+        buk.field(k, mut v, "field", f, { t => .Type { key: "key", text: t.clone() } })
+        let h: buk.Secret<Do> = buk.Secret { name: "Secret", text: s.text("secret", ""), help: help.clone(), error: error.clone(), link: if linked { .Some(("Open the vault", .Say { what: "secret" })) } else { .None } }
+        buk.secret(k, mut v, "secret", h, { t => .Type { key: "secret", text: t.clone() } })
+        let n: buk.TextBox<Do> = buk.TextBox { name: "Note", text: s.text("note", ""), help: help.clone(), error: error.clone(), link: if linked { .Some(("Open the guide", .Say { what: "note" })) } else { .None } }
+        buk.text_box(k, mut v, "note", n, { t => .Type { key: "note", text: t.clone() } })
+        v.row("last", ui.Box {}) { mut v => buk.button(k, mut v, "next", buk.Button { text: "Next" }, .Say { what: "next" }) }
+    }
+}
+
+priv const LINKS: [(str, str); 3] = [("Open the site", "field;"), ("Open the vault", "secret;"), ("Open the guide", "note;")]
+
+priv fn links() -> Studio needs { ui.WindowHost, buk.Host, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } { Studio.show(500.0, 520.0, true, false, links_page)? }
+
+priv fn Studio.say_there(mut x: Studio, key: str, text: str) needs { ui.WindowHost } {
+    let _ = x.s.texts.insert(key.clone(), text.clone())
+    x.changed()
+}
+
+priv fn Studio.follow_all(mut x: Studio) needs { ui.WindowHost } {
+    for i in 0u64..3 {
+        x.click_on(LINKS[i].0)
+        assert x.log() == LINKS[i].1
+    }
+}
+
+test "a click on the link of a field tells" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = links()?
+        x.follow_all()
+        x.close()
+    }
+}
+
+test "tab reaches the link after its field and enter follows it" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = links()?
+        // The field, then its link.
+        x.key(.Tab)
+        x.key(.Tab)
+        x.key(.Enter)
+        x.key(.Space)
+        assert x.log() == "field;field;"
+        // The secret field, its eye, then its link.
+        for _ in 0..3 { x.key(.Tab) }
+        x.key(.Enter)
+        assert x.log() == "secret;"
+        // Back over the eye into the field.
+        x.back()
+        x.back()
+        x.typed("a")
+        assert x.text("secret") == "a"
+        for _ in 0..4 { x.key(.Tab) }
+        x.key(.Enter)
+        // Tab leaves the text box.
+        assert x.log() == "note;"
+        x.key(.Tab)
+        x.key(.Enter)
+        assert x.log() == "next;"
+        x.close()
+    }
+}
+
+test "the focus ring of a link is whole" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = links()?
+        x.say_there("help", "")
+        x.key(.Tab)
+        x.key(.Tab)
+        let r = x.at("Open the site")
+        let all = x.pixels()
+        // A ring of 2, 2 off the link, on all four sides.
+        let (middle, centre) = (r.x + r.w / 2.0, r.y + r.h / 2.0)
+        for (px, py) in [(r.x - 3.0, centre), (r.x + r.w + 3.0, centre), (middle, r.y - 3.0), (middle, r.y + r.h + 3.0)] { assert x.pixel(all, px.to_u64(), py.to_u64()) == 0xf6f3ee }
+        x.close()
+    }
+}
+
+test "an error takes the place of the help and the link stays" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = links()?
+        assert x.there("Create a key on the site")
+        x.say_there("error", "The site does not know this key.")
+        assert !x.there("Create a key on the site")
+        let line = x.at("The site does not know this key.")
+        let link = x.at("Open the site")
+        // After the error, on its line.
+        assert link.x >= line.x + line.w
+        assert (link.y + link.h / 2.0 - line.y - line.h / 2.0).abs() <= 1.0
+        x.follow_all()
+        x.close()
+    }
+}
+
+test "a link stands alone without help and works in a field turned off" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = links()?
+        let with_help = x.at("Open the site")
+        x.say_there("help", "")
+        let alone = x.at("Open the site")
+        assert alone.x == 20.0 && alone.y == with_help.y
+        let _ = x.s.flags.insert("off", true)
+        x.changed()
+        x.click_on("Open the site")
+        assert x.log() == "field;"
+        x.close()
+    }
+}
+
+test "a long line makes room for the link" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = links()?
+        let long = "A line so long that it can't stand beside the link in a field of this width."
+        let high: [f32; 2] = [0.0, 0.0]
+        for (i, key) in [(0u64, "help"), (1, "error")] {
+            x.say_there(key, long)
+            let line = x.at(long)
+            let link = x.at("Open the site")
+            assert link.x >= line.x + line.w && link.x + link.w <= 480.0
+            high[i] = line.h
+        }
+        // An error must not lose words: it breaks.
+        assert high[1] > 1.5 * high[0]
+        x.close()
+    }
+}
+
+test "without a link there is no stop and no line" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = links()?
+        x.say_there("help", "")
+        let _ = x.s.flags.insert("linked", false)
+        x.changed()
+        // The next field begins where a field of 40 and a gap end.
+        assert x.at("Secret").y - x.at("Key").y == 60.0
+        // The field, the secret field.
+        x.key(.Tab)
+        x.key(.Tab)
+        x.typed("a")
+        assert x.text("secret") == "a"
+        // Its eye, the text box, the button.
+        for _ in 0..3 { x.key(.Tab) }
+        x.key(.Enter)
+        assert x.log() == "next;"
+        x.close()
+    }
+}

@@ -181,8 +181,8 @@ fn update(mut s: State, mut k: buk.Kit<Do>, move m: Do, mut _c: ui.Cmds<buk.Msg<
             s.say(mut k, "cleared")
         }
         .Entry { i, pressed } => {
+            if s.entry != i { s.say(mut k, "entry$i") }
             s.entry = i
-            s.say(mut k, "entry$i")
             if pressed { s.say(mut k, "open$i") }
         }
         .AddEntry => {

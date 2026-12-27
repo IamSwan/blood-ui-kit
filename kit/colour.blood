@@ -213,7 +213,8 @@ pub fn colour_field<M: std.Clone + std.Storable>(k: buk.Kit<M>, mut v: ui.View<b
         let m = said(x)
         k.late.with { mut l => l.push(move m) }
     }
-    if d.open >= 0 && d.open < c.count && k.is_open(id) {
+    if f.disabled { k.turned_off(id) }
+    else if d.open >= 0 && d.open < c.count && k.is_open(id) {
         let i = d.open.to_u64()
         let what = buk.DyeNow { i, name: f.swatch_name(k.texts, i), has_remove: f.most != 1, can_remove: f.colours.len() > 1 }
         k.hold(buk.Held { owner: id, inside: .Dye { d: move what } })
@@ -311,6 +312,7 @@ priv fn plus<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, f: buk.Colours, c: bu
     let lit = v.spring("lit-plus", if d.over == c.count && d.dragged < 0 { 1.0 } else { 0.0 }, buk.FAST)
     let style = v.style(ui.Style { bg: .Some((if f.on is .Pop { t.pop_tone } else { t.tone }).mix_srgb(t.tone_2, lit)), radius: c.radius, opacity: if f.disabled { t.dim(0.45) } else { 1.0 } })
     let g = v.open_row("plus", ui.Box { w: .Fixed { pt: c.plus }, h: .Fixed { pt: c.h }, align: .Center, justify: .Center, style })
+    v.describe_image(k.texts.colour_add)
     if ringed { cell_ring(k, mut v, c.plus, c.h, c.radius) }
     icon(mut v, "icon", .Plus, 18.0, t.ink)
     v.end(move g)
@@ -403,6 +405,8 @@ priv fn field_input<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, id: ui.Id, f: 
                 if to < 0 || to >= c.all { return }
                 d.at = if tell is .Some(_) { std.num.min(stop, c.count - 2) } else { to }
             }
+            let at = ui.Rect { x: c.x(d.at), y: c.y(d.at), w: c.w, h: c.h }
+            k.part.with { mut p => p = .Some((id, at)) }
         }
         _ => return
     }
@@ -580,7 +584,7 @@ priv fn code_field<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, mut d: buk.Dye)
     let name = if d.wrong { "${k.texts.colour_code}. ${k.texts.colour_wrong}" } else { k.texts.colour_code.clone() }
     d.in_code = k.focus == id
     // As far on the left as the icon needs on the right: the text stays in the middle.
-    let said = entry(k, mut v, "box", buk.Entry { text: d.code.clone(), name: move name, accepts: true, high: 34.0, ground: k.t.pop_tone, radius: buk.RADIUS_CONTROL, cut: .Strong, centre: true, pad: ui.Insets.xy(28.0, 0.0) })
+    let said = entry(k, mut v, "box", buk.Entry { text: d.code.clone(), name: move name, accepts: true, high: 34.0, ground: k.t.pop_tone, radius: buk.RADIUS_CONTROL, cut: .Strong, centre: true, whole: true, pad: ui.Insets.xy(28.0, 0.0) })
     if d.wrong {
         v.row("mark", ui.Box { h: .Fill, align: .Center, justify: .End, pad: ui.Insets.xy(9.0, 0.0) }) { mut v => icon(mut v, "icon", .Alert, 15.0, k.t.ink) }
     }

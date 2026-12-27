@@ -70,7 +70,7 @@ priv fn item<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, i: u64, c: buk.Choice
             words(mut v, "text", c.text, if a.chosen { .Title } else { .Strong }, a.size, ink)
         }
     }
-    if a.checkbox { v.describe_switch(a.chosen) } else { v.describe_radio(a.chosen) }
+    if a.checkbox { on_or_off(mut v, a.chosen) } else { v.describe_radio(a.chosen) }
     if !a.left.is_none() { v.on_key(.Left, ui.Mods {}, .Kit(.Focus { id: a.left })) }
     if !a.right.is_none() { v.on_key(.Right, ui.Mods {}, .Kit(.Focus { id: a.right })) }
 }
@@ -197,5 +197,5 @@ fn switch_draw<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, s: buk.Sw
             v.rect("knob", ui.Box { w: .Fixed { pt: 16.0 }, h: .Fixed { pt: 16.0 }, style: knob })
         }
     }
-    v.describe_switch(s.checked)
+    on_or_off(mut v, s.checked)
 }

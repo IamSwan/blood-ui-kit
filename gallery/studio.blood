@@ -209,6 +209,46 @@ fn Studio.shot(mut x: Studio, dir: str, name: str) -> bool needs { ui.WindowHost
     x.sh.screenshot("$dir/$name.png")
 }
 
+/// How far down the list with this name is.
+fn Studio.down_in(x: Studio, name: str) -> f32 {
+    let .Some((id, _)) = x.find(name) else { return -1.0 }
+    x.k.areas.with { mut m => if m.get_cloned(id.child("content")) is .Some(a) { a.down } else { -1.0 } }
+}
+
+/// The pointer goes down, moves and comes up, each by itself.
+fn Studio.press(mut x: Studio, at: (f32, f32)) needs { ui.WindowHost } {
+    x.input(.Move { x: at.0, y: at.1 })
+    x.input(.Down { x: at.0, y: at.1 })
+    x.rest(20)
+}
+
+fn Studio.release(mut x: Studio, at: (f32, f32)) needs { ui.WindowHost } {
+    x.input(.Up { x: at.0, y: at.1 })
+    x.rest(20)
+}
+
+/// Changes to a list of the state that can't fail.
+fn put<T>(mut all: Vec<T>, at: u64, move one: T) { try { all.insert(at, one)? } catch { std.NotFound { .. } => assert false } }
+fn drop_at(mut all: Vec<str>, at: u64) { try { let _ = all.remove(at)? } catch { std.NotFound { .. } => assert false } }
+
+/// A key that is held down.
+fn Studio.held_down(mut x: Studio, key: ui.KeyIn, times: u64) needs { ui.WindowHost } {
+    x.key(key)
+    let d = x.draw
+    for _ in 1..times {
+        buk.feed(mut x.w, mut x.s, mut x.k, .Key { key, mods: ui.Mods {} }, ui.engine.InputMeta { repeat: true }, { s, k, mut v => d(s, k, mut v) }, update)
+        x.rest(20)
+    }
+}
+
+/// The editor of a colour, when one is open.
+fn Studio.editor(x: Studio) -> Option<ui.Rect> {
+    if x.k.open is .None { return .None }
+    let shades = x.k.first.with { mut f => f }
+    let .Some(r) = x.w.rect_of(shades) else { return .None }
+    .Some(ui.Rect { x: r.x - 12.0, y: r.y - 12.0, w: 264.0, h: 246.0 })
+}
+
 /// Another screen of the gallery, once it is there.
 fn Studio.size(mut x: Studio, w: f32, h: f32) needs { ui.WindowHost } {
     x.sh.set_logical_size(w.to_u32(), h.to_u32())
