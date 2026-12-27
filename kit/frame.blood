@@ -11,6 +11,10 @@ const WS_MAXIMIZEBOX: i64 = 0x10000
 const WS_THICKFRAME: i64 = 0x40000
 const WM_NCHITTEST: u32 = 0x84
 const WM_CLOSE: u32 = 0x10
+const WM_KEYDOWN: u32 = 0x100
+const WM_KEYUP: u32 = 0x101
+const VK_APPS: u64 = 0x5D
+const VK_F10: u64 = 0x79
 const HTCLIENT: i64 = 1
 const HTCAPTION: i64 = 2
 
@@ -39,6 +43,8 @@ pub extern service Frame {
     @target(os: "windows") priv fn set_pos(hwnd: u64, after: u64, x: i32, y: i32, w: i32, h: i32, flags: u32) -> i32 = "SetWindowPos"
     @target(os: "windows") priv fn show(hwnd: u64, how: i32) -> i32 = "ShowWindow"
     @target(os: "windows") priv fn zoomed(hwnd: u64) -> i32 = "IsZoomed"
+    @target(os: "windows") priv fn iconic(hwnd: u64) -> i32 = "IsIconic"
+    @target(os: "windows") priv fn visible(hwnd: u64) -> i32 = "IsWindowVisible"
     @target(os: "windows") priv fn post(hwnd: u64, msg: u32, wp: u64, lp: i64) -> i32 = "PostMessageW"
 }
 
@@ -48,6 +54,8 @@ pub extern service Frame {
 @target(os: "windows")
 @c_fn("buk_frame_proc")
 fn frame_proc(hwnd: u64, msg: u32, wp: u64, lp: i64, _id: u64, data: u64) -> i64 needs { buk.Frame } {
+    // The engine does not know the Menu key. Shift and F10 do the same, so it passes as that.
+    let wp = if (msg == WM_KEYDOWN || msg == WM_KEYUP) && wp == VK_APPS { VK_F10 } else { wp }
     let at = Frame.next(hwnd, msg, wp, lp)
     if msg != WM_NCHITTEST { return at }
     if at == 8 || at == 9 || at == 20 {
@@ -112,6 +120,12 @@ fn frame_looks() -> (bool, bool) needs { buk.Frame } {
 pub enum Pane { Minimise, Toggle, Close }
 
 fn frame_zoomed(sh: ui.Window) -> bool needs { buk.Frame } { Frame.zoomed(Frame.hwnd(sh.host_handle())) != 0 }
+
+/// Whether any of the window can be seen: not minimised, not hidden.
+fn frame_shown(sh: ui.Window) -> bool needs { buk.Frame } {
+    let h = Frame.hwnd(sh.host_handle())
+    Frame.iconic(h) == 0 && Frame.visible(h) != 0
+}
 
 fn frame_do(sh: ui.Window, what: buk.Pane) needs { buk.Frame } {
     let h = Frame.hwnd(sh.host_handle())

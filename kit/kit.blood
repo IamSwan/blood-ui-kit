@@ -25,6 +25,8 @@ pub enum Event {
     MenuKey { id: ui.Id }
     RowMenu { id: ui.Id, area: ui.Id, top: f32, high: f32 }
     Shut
+    /// The wheel over the page under it: that closes it and the page moves.
+    Roll { x: f32, y: f32, by: f32 }
     /// The focus goes to this control, not by a key.
     To { id: ui.Id }
     /// Another row of a pick list is the current one: by a click, or by a key, which brings it into view.
@@ -101,6 +103,11 @@ pub linear struct Kit<M> {
     pub maximised: bool = false
     pub fixed: bool = false
     pub framed: bool = false
+    /// Something of it can be seen: it is not minimised or hidden. What moves may rest until then.
+    pub shown: bool = true
+    /// The app decides what closing does: `close_asked` tells it, the window stays. For an app that goes on in the tray.
+    pub asks_close: bool = false
+    closing: bool = false
     /// The theme is that of the system.
     follows: bool = false
     looked: u64 = 0
@@ -288,6 +295,14 @@ priv fn Kit.asked<M>(k: buk.Kit<M>, id: ui.Id, first: ui.Rect, size_only: bool) 
         let _ = m.insert(id, (first, size_only))
         first
     }
+}
+
+/// Whether the window was asked to close since the last time; only with `asks_close`. Look in `turn`, then hide the window
+/// or end it with `Cmds.quit`.
+pub fn Kit.close_asked<M>(mut k: buk.Kit<M>) -> bool {
+    let asked = k.closing
+    k.closing = false
+    asked
 }
 
 /// Makes the window dark or light, whatever the system says, from the next frame.

@@ -113,6 +113,23 @@ pub fn context_menu<M: std.Storable>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, 
     }
 }
 
+/// A part of the screen that is no control and has a menu for a right click: the ground beside the cards. Say it after that
+/// part, which must not take clicks itself.
+@inline
+pub fn menu_area<M: std.Storable>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, menu: || -> buk.Menu, picked: |i64| -> M) {
+    let id = just_closed(v)
+    k.note(id, "", true)
+    v.on_input { move e =>
+        right_asks(e, id)
+    }
+    if k.is_open(id) {
+        let m = menu()
+        let sends = Vec.new<M>()
+        for i in 0..m.rows.len() { sends.push(picked(i.to_i64())) }
+        k.hold(buk.Held { owner: id, inside: .Menu { m: move m, sends: move sends } })
+    }
+}
+
 /// The control declared last. `last_id` would be the last thing in it.
 fn just_closed<M>(v: ui.View<buk.Msg<M>>) -> ui.Id { if ui.last_scoped_node(v) is .Some(n) { v.decl.id[n.to_u64()] } else { ui.NO_KEY } }
 
@@ -197,7 +214,7 @@ fn floats<M: std.Clone + std.Storable>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>
                 v.on_input { move e =>
                     match e.kind {
                         .Down { .. } => .Send(.Kit(.Shut))
-                        .Wheel { .. } => .Send(.Kit(.Shut))
+                        .Wheel { dy, .. } => .Send(.Kit(.Roll { x: e.rect.x + e.x, y: e.rect.y + e.y, by: dy }))
                         _ => .Pass
                     }
                 }

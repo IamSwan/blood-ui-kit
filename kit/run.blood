@@ -26,6 +26,11 @@ fn whole<S, M: std.Clone + std.Storable>(
             v.spacer_styled("no-ring", .Fixed { pt: 0.0 }, .Fixed { pt: 0.0 }, none)
         }
         toast_float(k, mut v)
+        if k.framed && !k.maximised {
+            // Without a native frame the window has this line; the system rounds the corners.
+            let line = v.style(ui.Style { overlay: true, blocks_input: false, border_w: 1.0, border: .Some(k.t.tone), radius: 8.0 })
+            v.rect("frame", ui.Box { h: .Fill, style: line })
+        }
         floats(k, mut v)
         tip(k, mut v)
     }
@@ -61,6 +66,10 @@ priv fn Kit.take<M>(mut k: buk.Kit<M>, w: ui.Scene<buk.Msg<M>>, e: buk.Event) {
             k.open = .Some(buk.Open { id, at: ui.Rect { x, y, w: 0.0, h: 0.0 }, apart: 0.0 })
         }
         .Shut => k.shut()
+        .Roll { x, y, by } => {
+            k.shut()
+            k.roll(w, x, y, by)
+        }
         .To { id } => { k.wants = .Some(id) }
         .PickAt { id, at } => {
             let s = k.sorted_take(id)
@@ -239,6 +248,11 @@ pub fn Kit.run<S, M: std.Clone + std.Storable>(
         let alive = true
         for i in 0..n {
             if (events[i].mods & ui.engine.MOD_REPEAT) != 0 && k.holds_event(events[i]) { continue }
+            // The end of the session is no question.
+            if events[i].kind == ui.engine.EV_QUIT && events[i].mods == 0 && k.asks_close {
+                k.closing = true
+                continue
+            }
             let (drv, pump) = ui.engine.RouteDriver.begin_step(mut sh, events[i], mut w)
             loop {
                 match move pump {
@@ -578,6 +592,7 @@ priv fn Kit.mind_window<M>(mut k: buk.Kit<M>, mut sh: ui.Window, mut w: ui.Scene
         if dark != k.t.dark { k.set_dark(mut sh, mut w, dark) }
     }
     if k.framed {
+        k.shown = frame_shown(sh)
         let max = frame_zoomed(sh)
         if max != k.maximised {
             k.maximised = max

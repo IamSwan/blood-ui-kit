@@ -142,6 +142,24 @@ fn Kit.mind_areas<M>(mut k: buk.Kit<M>, mut w: ui.Scene<buk.Msg<M>>, focused: bo
     changed
 }
 
+/// Moves what scrolls at a point of the window: the innermost, which is the smallest.
+fn Kit.roll<M>(mut k: buk.Kit<M>, w: ui.Scene<buk.Msg<M>>, x: f32, y: f32, by: f32) {
+    let best = Option<buk.Slide>.None
+    let least: f32 = 0.0
+    let ids = Vec.new<ui.Id>()
+    k.areas.with { mut m => for id in m.keys_view()[0..] { if m.get_view(id) is .Some(a) { if a.there && a.most > 0.0 { ids.push(id) } } } }
+    for i in 0..ids.len() {
+        let .Some(r) = w.rect_of(ids[i]) else { continue }
+        if x < r.x || y < r.y || x >= r.x + r.w || y >= r.y + r.h { continue }
+        if best is .None || r.w * r.h < least {
+            let down = k.areas.with { mut m => if m.get_view(ids[i]) is .Some(a) { a.down } else { 0.0 } }
+            best = .Some(buk.Slide { id: ids[i], to: down + by, glide: false })
+            least = r.w * r.h
+        }
+    }
+    k.slide = best
+}
+
 priv fn glide<M>(mut w: ui.Scene<buk.Msg<M>>, id: ui.Id, from: f32, to: f32, most: f32) {
     if to == 0.0 { let _ = w.eph.scroll_by(id, 0.01, most, w.now_ns) }
     for i in 0..w.eph.scroll.len() {
