@@ -55,7 +55,7 @@ priv fn texts_right(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
             }, { h => .Some(.Hears { h }) })
             show_keys(k, mut v, "waiting", buk.KeyField { name: "Waiting", keys: ["Ctrl"], waiting: true })
             show_keys(k, mut v, "empty", buk.KeyField { name: "Empty" })
-            show_keys(k, mut v, "wrong", buk.KeyField { name: "Wrong keys", keys: ["Alt", "F4"], error: "These keys close the window. Choose others." })
+            show_keys(k, mut v, "wrong", buk.KeyField { name: "Wrong keys", keys: ["Alt", "F4"], error: "These keys close the window. Choose others.", clear: .Some(.Nothing) })
             show_keys(k, mut v, "off", buk.KeyField { name: "Keys turned off", keys: ["Ctrl", "P"], disabled: true })
             v.row("caps", line_of(5.0)) { mut v =>
                 buk.soft(k, mut v, "hold", "Hold")
@@ -81,14 +81,14 @@ priv fn texts_right(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
 
 fn notes_dialog(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
     let d: buk.Dialog<Do> = buk.Dialog {
-        title: "Add a note", text: "It stays with the picture.", wide: true, own_focus: true
+        title: "Add a note", text: "It stays with the picture.", wide: true
         main: .Some(("Add", .Notes { on: false, say: "accepted" })), cancel: .Some(("Cancel", .Notes { on: false, say: "cancelled" }))
     }
     buk.dialog(k, mut v, "notes", d) { mut v =>
         v.col("in", ui.Box { gap: 12.0, pad: ui.Insets { left: 0.0, top: 18.0, right: 0.0, bottom: 0.0 } }) { mut v =>
             own_field(s, k, mut v, "dialog-title", buk.Field { name: "Title", tall: true, on: .Pop, text: "Harbour" })
-            own_box(s, k, mut v, "dialog-note", buk.TextBox { name: "Text", hint: "What to remember", on: .Pop })
             k.start_here(v)
+            own_box(s, k, mut v, "dialog-note", buk.TextBox { name: "Text", hint: "What to remember", on: .Pop })
             own_secret(s, k, mut v, "dialog-secret", buk.Secret { name: "Password", tall: true, on: .Pop, text: "red-hills" })
             show_keys(k, mut v, "keys", buk.KeyField { name: "Keys", tall: true, on: .Pop, keys: ["Ctrl", "N"] })
         }

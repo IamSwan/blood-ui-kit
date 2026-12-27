@@ -91,7 +91,14 @@ priv fn key_box<M: std.Clone>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, f: buk.
         if f.begin is .Some(m) { if f.waiting { v.on_click(.Kit(.Nothing)) } else { v.on_click(.App(m.clone())) } }
     }
     v.describe_click_label(name)
-    if f.waiting { ring_on(k, mut v, buk.RADIUS_CARD, 0.0, t.ink) } else { ring(k, mut v, id, buk.RADIUS_CARD, 0.0, t.ink) }
+    if f.waiting {
+        let size = k.size_of(id, ui.Size { w: 300.0, h: high })
+        let by = buk.FOCUS_WIDTH
+        let _ = v.paint_rect(ui.PaintRect {
+            at: ui.Rect { x: -by, y: -by, w: size.w + 2.0 * by, h: size.h + 2.0 * by }
+            fill: ui.Color.clear(), radius: buk.RADIUS_CARD + by, border_w: by, border_color: t.ink
+        })
+    } else { ring(k, mut v, id, buk.RADIUS_CARD, 0.0, t.ink) }
     // Two steps over what it lies on, where that is lit itself.
     let fill = if f.on is .Pop && t.dark { t.lifted_2 } else { t.lifted.mix_srgb(t.lifted_2, lit) }
     for i in 0..caps { cap(mut v, "cap$i", if f.waiting { f.pressed[i] } else { f.keys[i] }, fill, t.ink) }

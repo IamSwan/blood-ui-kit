@@ -105,10 +105,11 @@ priv fn draw(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
         let d: buk.Dialog<Do> = buk.Dialog {
             title: "Rename this picture", text: "The new name shows up everywhere the picture is used."
             main: .Some(("Rename", .Asks { on: false, say: "accepted" })), cancel: .Some(("Cancel", .Asks { on: false, say: "cancelled" }))
-            far: .Some(("Reset", .Nothing)), own_focus: true
+            far: .Some(("Reset", .Nothing))
         }
         buk.dialog(k, mut v, "rename", d) { mut v =>
             v.col("in", ui.Box { pad: ui.Insets { left: 0.0, top: 18.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                k.start_here(v)
                 buk.field(k, mut v, "name", buk.Field { name: "Name", tall: true, on: .Pop, text: s.text("asked", "Harbour") }, { t => .Type { key: "asked", text: t.clone() } })
             }
         }

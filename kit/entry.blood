@@ -39,6 +39,11 @@ const LINES_MOST: f32 = 12.0
 /// How high a line of body text is in text of several lines.
 fn text_line() -> f32 { buk.line(buk.TEXT_BODY) }
 
+/// Lines of text stand on whole points, but not a whole number of them apart.
+const TEXT_ROW: f32 = 19.545
+
+fn text_top(i: u64) -> f32 { std.f32.floor(i.to_f32() * TEXT_ROW + 0.5) }
+
 /// Answers the input the view was asked about.
 fn answered<M>(mut v: ui.View<buk.Msg<M>>, move msg: buk.Msg<M>) {
     v.reply = .Some(move msg)
@@ -68,13 +73,13 @@ priv fn entry_with<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, id: u
     let caret = if marked { e.low() + e.marked.len } else { e.caret }
     let (low, high) = if marked { (caret, caret) } else { (e.low(), e.high()) }
 
-    let row = buk.text_line()
+    let row = if m.lines { TEXT_ROW } else { buk.text_line() }
     let size = k.size_of(id, ui.Size { w: 400.0, h: b.high })
     let room = std.num.max(1.0, size.w - b.pad.left - b.pad.right)
     let lines = lay(mut v, text, font, room, m.lines)
-    let all = lines.len().to_f32() * row
+    let all = std.f32.ceil(lines.len().to_f32() * row)
     let h: f32 = if !m.lines { b.high } else if m.read_only { all } else {
-        std.num.max(LINES_LEAST * row, std.num.min(LINES_MOST * row, all)) + b.pad.top + b.pad.bottom
+        std.f32.ceil(std.num.max(LINES_LEAST * row, std.num.min(LINES_MOST * row, all))) + b.pad.top + b.pad.bottom
     }
     let view = h - b.pad.top - b.pad.bottom
     e.down = std.num.max(0.0, std.num.min(e.down, all - view))
@@ -88,19 +93,20 @@ priv fn entry_with<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, id: u
     let top: f32 = if m.lines { 0.0 - e.down } else { std.f32.floor((view - row) / 2.0) }
 
     let style = v.style(ui.Style { bg: .Some(b.ground), radius: b.radius })
-    let g = v.open_stack(key, ui.Box { h: .Fixed { pt: h }, style, pad: b.pad })
+    let g = v.open_stack(key, ui.Box { h: .Fixed { pt: h }, style })
     // A screen reader hears that a secret is there, not how long it is.
     let said = if !b.secret { e.text.clone() } else if e.text == "" { "" } else { "$DOT$DOT$DOT$DOT$DOT$DOT$DOT$DOT" }
     text_mark(mut v, b.name, said, m.lines, m.read_only || !b.enabled)
     if m.read_only { if k.ringed(id) { ring(k, mut v, id, buk.RADIUS_CONTROL, 6.0, t.ink) } }
     else if k.focus == id { ring_on(k, mut v, b.radius, 0.0, t.ink) }
     let clip = v.style(ui.Style { clip_children: true })
+    let place = v.open_stack("place", ui.Box { h: .Fill, pad: b.pad })
     let inner = v.open_stack("text", ui.Box { h: .Fill, style: clip })
     if text == "" && b.hint != "" {
         let _ = v.paint_text(b.hint, ui.PaintText { at: ui.Rect { x: 0.0, y: if m.lines { 0.0 } else { top }, w: room, h: row }, color: t.soft, font })
     }
     for i in 0..lines.len() {
-        let y = top + i.to_f32() * row
+        let y = top + text_top(i)
         if y + row < 0.0 || y > view { continue }
         let l = lines[i]
         let (a, z) = (std.num.min(l.to, std.num.max(l.from, low)), std.num.max(l.from, std.num.min(l.to, high)))
@@ -124,7 +130,7 @@ priv fn entry_with<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, id: u
     if here {
         let on = line_of(lines, caret)
         let x = reach(mut v, text, font, m.masked, lines[on].from, std.num.min(caret, lines[on].to)) - along
-        let y = top + on.to_f32() * row
+        let y = top + text_top(on)
         if marked {
             let from = reach(mut v, text, font, m.masked, lines[on].from, std.num.max(lines[on].from, caret - e.marked.len)) - along
             let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: from, y: y + row - 2.0, w: x - from, h: 1.0 }, fill: t.ink })
@@ -135,7 +141,13 @@ priv fn entry_with<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, id: u
         k.at_caret.with { mut c => c = .Some((id, ui.Rect { x: x + b.pad.left, y: y + b.pad.top, w: CARET, h: row })) }
     }
     v.end(move inner)
-    if m.lines && !m.read_only { thin_bar(k, mut v, id, view, all, e.down, if t.dark { t.lifted_2 } else { t.tone_2 }) }
+    v.end(move place)
+    if m.lines && !m.read_only && all > view + 0.5 {
+        let beside = v.style(ui.Style { overlay: true, blocks_input: false })
+        let at_edge = v.open_stack("beside", ui.Box { h: .Fill, style: beside, pad: ui.Insets { left: 0.0, top: b.pad.top, right: 0.0, bottom: b.pad.bottom } })
+        thin_bar(k, mut v, id, view, all, e.down, if t.dark { t.lifted_2 } else { t.tone_2 })
+        v.end(move at_edge)
+    }
     v.end(move g)
     k.note(id, "", !b.enabled)
     if !b.enabled { v.describe(ui.DISABLED, "") }
@@ -239,7 +251,7 @@ priv fn entry_with<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, id: u
         // The cursor stays in view.
         let after_lines = lay(mut v, e.text, font, room, true)
         let y = line_of(after_lines, e.caret).to_f32() * row
-        let tall = std.num.max(LINES_LEAST * row, std.num.min(LINES_MOST * row, after_lines.len().to_f32() * row))
+        let tall = std.f32.ceil(std.num.max(LINES_LEAST * row, std.num.min(LINES_MOST * row, after_lines.len().to_f32() * row)))
         e.down = std.num.max(y + row - tall, std.num.min(e.down, y))
     }
     answered(mut v, .Kit(.Typed))
@@ -347,7 +359,7 @@ fn field_line<M: std.Clone>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, help: str
     v.row("line", box) { mut v =>
         if error != "" {
             let wide = std.f32.ceil(v.measure_text(error, buk.font(.Text, buk.TEXT_LABEL)))
-            v.row("error", ui.Box { w: if linked { .Fill } else { .Hug }, gap: 6.0, max_w: if linked { wide + 22.0 } else { 0.0 }, align: .Center }) { mut v =>
+            v.row("error", ui.Box { w: if linked { .Fill } else { .Hug }, gap: 6.0, max_w: if linked { wide + 21.0 } else { 0.0 }, align: .Center }) { mut v =>
                 icon(mut v, "icon", .Alert, 15.0, k.t.ink)
                 if linked { words_wrap(mut v, "text", error, .Text, buk.TEXT_LABEL, k.t.ink) }
                 else { words(mut v, "text", error, .Text, buk.TEXT_LABEL, k.t.ink) }
@@ -355,7 +367,7 @@ fn field_line<M: std.Clone>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, help: str
             }
         } else if help != "" {
             let s = v.style(ui.Style { color: .Some(k.t.soft), font: buk.font(.Text, buk.TEXT_LABEL), opacity: if enabled { 1.0 } else { k.t.dim(0.45) } })
-            let wide = std.f32.ceil(v.measure_text(help, buk.font(.Text, buk.TEXT_LABEL))) + 1.0
+            let wide = std.f32.ceil(v.measure_text(help, buk.font(.Text, buk.TEXT_LABEL)))
             v.row("help", ui.Box { max_w: if linked { wide } else { 0.0 } }) { mut v => v.text_box("text", help, .Fill, .Fixed { pt: high }, s) }
         }
         if l is .Some((text, msg)) {

@@ -15,17 +15,16 @@ pub struct Dialog<M> {
     far: Option<(str, M)> = .None
     /// 500 points instead of 400.
     wide: bool = false
-    /// The first control in it takes the focus, not the button that Enter stands for: a field.
-    own_focus: bool = false
 }
 
 /// What the kit knows of a dialog on show: the control that had the focus before it, and which one gets it.
 @derive(Copy)
-struct Asked { id: ui.Id, first: ui.Id, own: bool, back: ui.Id = ui.NO_KEY, up: bool = false }
+struct Asked { id: ui.Id, first: ui.Id, after: ui.Id = ui.NO_KEY, back: ui.Id = ui.NO_KEY, up: bool = false }
 
 /// A dialog, for as long as the app declares it. Declare it last on the page, not inside a part of it: it lies over what
 /// comes before. Tab stays inside, and the focus goes back to what opened it. `body` declares what stands between the
-/// text and the buttons.
+/// text and the buttons; `k.start_here(v)` in it before a field gives that the focus, else the button has it that Enter
+/// stands for.
 @inline
 pub fn dialog<M: std.Clone>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, d: buk.Dialog<M>, body: |mut ui.View<buk.Msg<M>>| -> ()) {
     let layer = dialog_open(k, mut v, key, d)
@@ -61,7 +60,7 @@ fn dialog_open<M: std.Clone>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str
     let first = if d.main is .Some(_) && !d.main_disabled { buttons.child("main") } else if d.cancel is .Some(_) { buttons.child("cancel") } else { ui.NO_KEY }
     k.asked_now.with { mut a =>
         for i in 0..a.len() { if a[i].id == id { return } }
-        a.push(buk.Asked { id, first, own: d.own_focus })
+        a.push(buk.Asked { id, first })
     }
     g
 }
@@ -123,10 +122,10 @@ fn Kit.mind_dialogs<M>(mut k: buk.Kit<M>, mut w: ui.Scene<buk.Msg<M>>) -> bool {
         k.open = .None
         k.dialogs.push(a)
         k.tip = .None
-        if a.own {
-            // The first stop of the dialog: Tab from nowhere.
-            w.eph.focus = ui.NO_KEY
-            k.wants = .Some(k.next_stop(mut w, false))
+        let own = if a.after.is_none() { ui.NO_KEY } else { k.stop_after(w, a.after) }
+        if !own.is_none() {
+            k.wants = .Some(own)
+            k.whole_text = true
         } else if !a.first.is_none() { k.wants = .Some(a.first) }
         changed = true
     }

@@ -355,7 +355,7 @@ fn Kit.focus_to<M>(k: buk.Kit<M>, mut w: ui.Scene<buk.Msg<M>>, id: ui.Id) {
 const BLINK_NS: u64 = 500000000
 
 /// The focus goes to `to`: a secret that was open closes, and a key selects all of a text of one line.
-priv fn Kit.text_focus<M>(k: buk.Kit<M>, to: ui.Id) {
+priv fn Kit.text_focus<M>(mut k: buk.Kit<M>, to: ui.Id) {
     if k.typed_take(k.focus) is .Some(e) {
         e.shown = false
         e.marked = ""
@@ -363,12 +363,13 @@ priv fn Kit.text_focus<M>(k: buk.Kit<M>, to: ui.Id) {
         k.typed_put(k.focus, move e)
     }
     if k.typed_take(to) is .Some(e) {
-        if k.by_key && e.one {
+        if (k.by_key || k.whole_text) && e.one {
             e.anchor = 0
             e.caret = e.text.len
         }
         k.typed_put(to, move e)
     }
+    k.whole_text = false
 }
 
 fn Kit.typed_take<M>(k: buk.Kit<M>, id: ui.Id) -> Option<buk.Typed> { k.typed.with { mut m => m.remove(id) } }

@@ -107,6 +107,8 @@ pub struct Progress {
     unknown: bool = false
     label: str = ""
     text: str = ""
+    /// It stands beside a button, and is as high as that.
+    beside: bool = false
 }
 
 pub fn progress<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, p: buk.Progress) {
@@ -114,10 +116,11 @@ pub fn progress<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, p: buk.P
     let to = std.num.max(0.0, std.num.min(1.0, p.value))
     let share = v.spring("$key-share", to, buk.SLOW)
     let line = v.style(ui.Style { bg: .Some(t.tone_2), radius: 4.0 })
+    let id = v.scope_id().child(key).child("bar")
     let fill = v.style(ui.Style { bg: .Some(t.ink), radius: 4.0 })
     let g = v.open_col(key, ui.Box { gap: 8.0 })
     if p.label != "" || p.text != "" {
-        v.row("words", ui.Box { gap: 14.0 }) { mut v =>
+        v.row("words", ui.Box { h: if p.beside { .Fixed { pt: 24.0 } } else { .Hug }, gap: 14.0, align: .Center }) { mut v =>
             words_cut(mut v, "label", p.label, .Strong, buk.TEXT_BODY, t.ink)
             words(mut v, "text", p.text, .Text, buk.TEXT_BODY, t.soft)
         }
@@ -131,10 +134,9 @@ pub fn progress<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, p: buk.P
             let at = turn * turn * (3.0 - 2.0 * turn) * 1.3
             let from = std.num.max(0.0, at - 0.3)
             let end = std.num.min(1.0, at)
-            v.grid("part", ui.Box { h: .Fill }, [.Fr { n: from + 0.00001 }, .Fr { n: end - from + 0.00001 }, .Fr { n: 1.00001 - end }]) { mut v =>
-                v.spacer("before", .Fill, .Fixed { pt: 1.0 })
-                v.rect("dot", ui.Box { h: .Fill, min_w: 8.0, style: fill })
-                v.spacer("after", .Fill, .Fixed { pt: 1.0 })
+            let room = k.size_of(id, ui.Size { w: 0.0, h: 8.0 }).w - 8.0
+            if room > 0.0 {
+                let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: from * room, y: 0.0, w: (end - from) * room + 8.0, h: 8.0 }, fill: t.ink, radius: 4.0 })
             }
         } else if share > 0.0 {
             shares(mut v, "part", share, 0.0, ui.Insets.zero()) { mut v => v.rect("fill", ui.Box { h: .Fill, min_w: 8.0, style: fill }) }

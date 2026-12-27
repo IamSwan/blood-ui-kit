@@ -43,9 +43,34 @@ fn screen_close<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, s: buk.Screen<M>) 
     }
 }
 
-/// The focus goes to the control or the group declared last when the screen has just come, and when the control that
-/// had it is gone.
-pub fn Kit.start_here<M>(k: buk.Kit<M>, v: ui.View<buk.Msg<M>>) { k.start.with { mut s => s = v.last_id() } }
+/// The focus goes to the control or the group declared next when the screen, or the dialog around it, has just come. All of
+/// the text of a field is selected then.
+pub fn Kit.start_here<M>(k: buk.Kit<M>, v: ui.View<buk.Msg<M>>) {
+    let before = v.last_id()
+    let in_dialog = k.asked_now.with { mut a =>
+        if a.len() == 0 { false } else {
+            a[a.len() - 1].after = before
+            true
+        }
+    }
+    if !in_dialog { k.start.with { mut s => s = before } }
+}
+
+/// The first Tab stop declared after `before`.
+fn Kit.stop_after<M>(k: buk.Kit<M>, w: ui.Scene<buk.Msg<M>>, before: ui.Id) -> ui.Id {
+    let ids = w.slab.v.decl.id[0..]
+    let from = 0u64
+    while from < ids.len && ids[from] != before { from = from + 1 }
+    let tabs = w.routing.displayed.tabs[0..]
+    for i in from + 1..ids.len {
+        for n in 0..tabs.len {
+            if (ui.Id { bits: tabs[n].owner.key }) != ids[i] { continue }
+            let skip = k.notes.with { mut m => if m.get_view(ids[i]) is .Some(x) { x.skip } else { false } }
+            if !skip { return ids[i] }
+        }
+    }
+    ui.NO_KEY
+}
 
 /// The top of a screen: its name with a line under it at the left, the actions at the right.
 pub struct Head<M> {
@@ -75,10 +100,10 @@ pub struct Head<M> {
 pub fn head<M: std.Clone>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, h: buk.Head<M>, actions: |mut ui.View<buk.Msg<M>>| -> ()) {
     let g = head_open(k, mut v, h)
     let words = v.open_col("words", ui.Box {})
-    v.row("title", ui.Box { h: .Fixed { pt: title_high(k.t) }, align: .Start }) { mut v => h1(k, mut v, "text", h.title) }
+    v.row("title", ui.Box { h: .Fixed { pt: title_high(k.t) + title_lift(k.t) }, align: .Start }) { mut v => h1(k, mut v, "text", h.title) }
     head_line(k, mut v, h)
     v.end(move words)
-    let own = head_actions(mut v)
+    let own = head_actions(k.t, mut v)
     actions(mut v)
     v.end(move own)
     v.end(move g)
@@ -100,7 +125,7 @@ pub fn head_menu<M: std.Clone + std.Storable>(
     }
     head_line(k, mut v, h)
     v.end(move words)
-    let own = head_actions(mut v)
+    let own = head_actions(k.t, mut v)
     actions(mut v)
     v.end(move own)
     v.end(move g)
@@ -108,14 +133,17 @@ pub fn head_menu<M: std.Clone + std.Storable>(
 
 fn title_high(t: buk.Tokens) -> f32 { std.f32.floor(t.text_h1 * 1.12 + 0.5) }
 
+/// A line of the title is higher than its place: this much of it stands over the place.
+fn title_lift(t: buk.Tokens) -> f32 { std.f32.floor((t.text_h1 * 1.303 - title_high(t)) / 2.0 + 0.5) }
+
 fn head_open<M: std.Clone>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, h: buk.Head<M>) -> ui.Group {
     let t = k.t
-    let pad = ui.Insets { left: t.gutter, top: 6.0, right: t.gutter, bottom: 0.0 }
+    let pad = ui.Insets { left: t.gutter, top: 6.0 - title_lift(t), right: t.gutter, bottom: 0.0 }
     let g = v.open_row("head", ui.Box { h: .Fixed { pt: if h.page { t.head_page } else { t.head } }, gap: 12.0, align: .Start, pad })
     if h.back is .Some(m) {
         // Its icon, not its fill, stands on the gutter.
         let tip = if h.back_tip == "" { k.texts.back.clone() } else { h.back_tip.clone() }
-        v.col("back", ui.Box { w: .Fixed { pt: 30.0 }, h: .Fixed { pt: 44.0 }, pad: ui.Insets { left: 0.0, top: 4.0, right: 0.0, bottom: 0.0 } }) { mut v => back_button(k, mut v, tip, m.clone()) }
+        v.col("back", ui.Box { w: .Fixed { pt: 30.0 }, h: .Fixed { pt: 44.0 + title_lift(t) }, pad: ui.Insets { left: 0.0, top: 4.0 + title_lift(t), right: 0.0, bottom: 0.0 } }) { mut v => back_button(k, mut v, tip, m.clone()) }
     }
     g
 }
@@ -127,14 +155,14 @@ priv fn back_button<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, tip: str, move
     }
 }
 
-fn head_actions<M>(mut v: ui.View<buk.Msg<M>>) -> ui.Group {
-    v.open_row("actions", ui.Box { w: .Hug, h: .Fixed { pt: 45.0 }, gap: buk.GAP, align: .Center, pad: ui.Insets { left: 12.0, top: 5.0, right: 0.0, bottom: 0.0 } })
+fn head_actions<M>(t: buk.Tokens, mut v: ui.View<buk.Msg<M>>) -> ui.Group {
+    v.open_row("actions", ui.Box { w: .Hug, h: .Fixed { pt: 45.0 + title_lift(t) }, gap: buk.GAP, align: .Center, pad: ui.Insets { left: 12.0, top: 5.0 + title_lift(t), right: 0.0, bottom: 0.0 } })
 }
 
 priv fn title_button<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, text: str) -> ui.Id {
     let t = k.t
     let wide = std.f32.ceil(v.measure_text(text, buk.font(.H1, t.text_h1)))
-    let place = v.open_row("title", ui.Box { h: .Fixed { pt: title_high(t) } })
+    let place = v.open_row("title", ui.Box { h: .Fixed { pt: title_high(t) + title_lift(t) }, pad: ui.Insets { left: 0.0, top: title_lift(t), right: 0.0, bottom: 0.0 } })
     let id = v.scope_id().child("button")
     let room = k.size_of(v.scope_id(), ui.Size { w: k.size.w - 2.0 * t.gutter - 100.0, h: 0.0 }).w
     let w = std.num.min(room, wide + 30.0)
@@ -142,7 +170,10 @@ priv fn title_button<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, text: str) ->
     let ways = buk.Ways { tip: if wide > w - 30.0 + 0.5 { text.clone() } else { "" }, meant: k.is_open(id) }
     let box = ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: title_high(t) }, align: .Center, gap: 8.0 }
     control_sends(k, mut v, "button", text, box, ways, .Kit(.Open { id })) { mut v =>
-        v.row("words", ui.Box { w: .Fixed { pt: w - 30.0 } }) { mut v => words_cut(mut v, "text", text, .H1, t.text_h1, t.ink) }
+        v.row("words", ui.Box { w: .Fixed { pt: w - 30.0 }, h: .Fixed { pt: title_high(t) } }) { mut v =>
+            // The line is higher than the button: painted, it may stand out at the top.
+            let _ = v.paint_text(text, ui.PaintText { at: ui.Rect { x: 0.0, y: 0.0 - title_lift(t), w: w - 30.0, h: line(t.text_h1) }, color: t.ink, font: buk.font(.H1, t.text_h1) })
+        }
         v.col("chevron", ui.Box { w: .Hug, pad: ui.Insets { left: 0.0, top: 8.0, right: 0.0, bottom: 0.0 } }) { mut v =>
             icon(mut v, "icon", .ChevronDown, 22.0, t.soft.mix_srgb(t.ink, lit))
         }
@@ -339,6 +370,8 @@ fn Kit.mind_screen<M>(mut k: buk.Kit<M>, w: ui.Scene<buk.Msg<M>>) -> bool {
     k.row = -1
     k.menu_wish = .None
     k.called = .None
-    k.wants = if start.is_none() || w.rect_of(start) is .None { .None } else { .Some(start) }
+    let first = if start.is_none() { ui.NO_KEY } else { k.stop_after(w, start) }
+    k.wants = if first.is_none() { .None } else { .Some(first) }
+    k.whole_text = !first.is_none()
     true
 }

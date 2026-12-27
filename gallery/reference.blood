@@ -116,13 +116,13 @@ priv fn ref_rows() -> buk.Menu {
 
 priv fn ref_dialog(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
     let d: buk.Dialog<Do> = buk.Dialog {
-        title: "Rename this look", text: "The name shows up in My looks and on the keyboard's own card.", own_focus: true
+        title: "Rename this look", text: "The name shows up in My looks and on the keyboard's own card."
         main: .Some(("Rename", .Asks { on: false, say: "accepted" })), cancel: .Some(("Cancel", .Asks { on: false, say: "cancelled" }))
     }
     buk.dialog(k, mut v, "rename", d) { mut v =>
         v.col("in", ui.Box { pad: ui.Insets { left: 0.0, top: 18.0, right: 0.0, bottom: 0.0 } }) { mut v =>
-            own_field(s, k, mut v, "ref-asked", buk.Field { name: "Name", tall: true, on: .Pop, text: "Midnight rain" })
             k.start_here(v)
+            own_field(s, k, mut v, "ref-asked", buk.Field { name: "Name", tall: true, on: .Pop, text: "Midnight rain" })
         }
     }
 }

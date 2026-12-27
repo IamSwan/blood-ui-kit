@@ -10,13 +10,13 @@ fn lists_screen(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
         buk.head(k, mut v, buk.Head { page: true, title: "Lists", sub: "Long lists, and choices that need words." }) { mut _v => () }
         buk.page_body(k, mut v, "body", buk.Page { gap: 36.0, keep: true }) { mut v =>
             section(k, mut v, "ways", "Choice cards") { mut v =>
+                k.start_here(v)
                 buk.choice_cards(k, mut v, "ways", buk.Choices { name: "How to share", current: s.choice("way", 0) }, [
                     buk.Way { icon: .LinkOut, title: "With a link", text: "Everyone who has the link can see the pictures. You can take it back.", badge: "Fast" }
                     buk.Way { icon: .Copy, title: "As a copy", text: "The pictures go out as files. What you change later stays with you." }
                     buk.Way { icon: .Layers, title: "Together", text: "Others can add pictures and change them. Everyone sees who did what.", badge: "New" }
                     buk.Way { icon: .Upload, title: "On a disk", text: "For a computer without a network.", disabled: true, tip: "There is no disk in this computer." }
                 ], { i => .Choose { key: "way", i, say: "way$i" } })
-                k.start_here(v)
             }
             buk.columns(k, mut v, "columns", { _w, mut v => long_list(s, k, mut v) }, { _w, mut v => pick_several(s, k, mut v) })
             section(k, mut v, "times", "Choice cards of words alone, none chosen") { mut v =>
@@ -78,9 +78,10 @@ priv fn pick_several(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
 }
 
 fn picks_dialog(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
-    let d: buk.Dialog<Do> = buk.Dialog { title: "Languages", text: "The names of the pictures are translated into these.", main: .Some(("Done", .Picks { on: false })), own_focus: true }
+    let d: buk.Dialog<Do> = buk.Dialog { title: "Languages", text: "The names of the pictures are translated into these.", main: .Some(("Done", .Picks { on: false })) }
     buk.dialog(k, mut v, "picks", d) { mut v =>
         v.col("in", ui.Box { pad: ui.Insets { left: 0.0, top: 16.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+            k.start_here(v)
             buk.pick_list(k, mut v, "languages", buk.Picks { name: "Languages", on: .Pop, entries: s.languages.clone() }, { i => .Language { i } }, .NoLanguages)
         }
     }

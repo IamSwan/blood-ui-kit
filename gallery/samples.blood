@@ -45,12 +45,12 @@ priv fn stage_side(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
 
 priv fn stage_dock(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
     v.row("export", ui.Box { gap: 24.0, align: .Center }) { mut v =>
-        v.col("bar", ui.Box {}) { mut v => buk.progress(k, mut v, "progress", buk.Progress { label: "Exporting 12 pictures", text: "5 of 12, about 2 minutes left", value: s.done }) }
+        v.col("bar", ui.Box {}) { mut v => buk.progress(k, mut v, "progress", buk.Progress { label: "Exporting 12 pictures", text: "5 of 12, about 2 minutes left", value: s.done, beside: true }) }
         buk.button(k, mut v, "stop", buk.Button { text: "Stop", on: .Sheet }, .Say { what: "stop" })
     }
+    k.start_here(v)
     buk.chips(k, mut v, "view", buk.Chips { name: "View", on: .Sheet, current: s.choice("view", 0) }, [buk.Choice { text: "Picture" }, buk.Choice { text: "Original" }],
         { i => .Choose { key: "view", i, say: "view$i" } })
-    k.start_here(v)
     let sets = [s.flag("set0", false), s.flag("set1", true), s.flag("set2", true)]
     buk.toggle_chips(k, mut v, "overlays", buk.Chips { name: "Overlays", on: .Sheet }, [buk.Choice { text: "Grid" }, buk.Choice { text: "Clipping" }, buk.Choice { text: "Names" }], sets,
         { i => .Turn { key: "set$i", on: !sets[i.to_u64()] } })
@@ -72,12 +72,12 @@ fn page_sample(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
             buk.card_grid(k, mut v, "grid", buk.Grid { count: 18, narrowest: 340.0 }) { move cards, i, width, mut v =>
                 let on = i.to_i64() == chosen
                 let made: Vec<buk.Mark> = if i == 2 { [buk.Mark { icon: .Mix, text: "Blend" }, buk.Mark { icon: .Brush, text: "Paint" }] } else { [] }
+                if i == 0 { k.start_here(v) }
                 buk.large_card(k, mut v, cards, i, buk.LargeCard {
                     text: NAMES[i % 6].clone(), line: if on { "In use" } else { "Changed yesterday" }, line_icon: if on { .Check } else { .None }
                     badge: if i == 3 { "Kept" } else { "" }, made: move made, made_text: if i == 2 { "Blend and paint" } else { "" }
                     picture: s.picture(i), chosen: on, action: "Use", width
                 }, true, .Say { what: "open$i" }, .Some(.Choose { key: "open", i: i.to_i64(), say: "use$i" }), rows, { row => .Say { what: "row$row" } })
-                if i == 0 { k.start_here(v) }
             }
         }
     }
@@ -87,9 +87,9 @@ fn page_sample(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
 fn settings_sample(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
     buk.screen(k, mut v, "settings", buk.Screen {}) { mut v =>
         buk.head(k, mut v, buk.Head { page: true, title: "Settings", sub: "Every change applies at once." }) { mut v =>
+            k.start_here(v)
             buk.segments(k, mut v, "pages", buk.Segments { name: "Pages", current: s.choice("pages", 0) }, [buk.Choice { text: "Settings" }, buk.Choice { text: "About" }],
                 { i => .Choose { key: "pages", i, say: "" } })
-            k.start_here(v)
         }
         // The title of a group stays in view.
         buk.page_body(k, mut v, "body", buk.Page { above: 40.0 }) { mut v =>

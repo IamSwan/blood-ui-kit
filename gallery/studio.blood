@@ -72,6 +72,35 @@ fn Studio.click(mut x: Studio, px: f32, py: f32) needs { ui.WindowHost } {
     x.rest(20)
 }
 
+/// A key with Ctrl.
+fn Studio.ctrl(mut x: Studio, key: ui.KeyIn, shift: bool = false) needs { ui.WindowHost } { x.key(key, ui.Mods { ctrl: true, cmd: true, shift }) }
+
+fn Studio.back(mut x: Studio) needs { ui.WindowHost } { x.key(.Tab, ui.Mods { shift: true }) }
+
+/// From one place to another with the button down.
+fn Studio.drag(mut x: Studio, from: (f32, f32), to: (f32, f32)) needs { ui.WindowHost } {
+    x.input(.Move { x: from.0, y: from.1 })
+    x.input(.Down { x: from.0, y: from.1 })
+    x.rest(20)
+    x.input(.Move { x: (from.0 + to.0) / 2.0, y: (from.1 + to.1) / 2.0 })
+    x.input(.Move { x: to.0, y: to.1 })
+    x.rest(20)
+    x.input(.Up { x: to.0, y: to.1 })
+    x.rest(20)
+}
+
+/// What the screens told since the last time.
+fn Studio.log(mut x: Studio) -> str { std.mem.replace(mut x.s.log, "") }
+
+/// What a widget of the samples shows, "-" when nobody changed it.
+fn Studio.text(x: Studio, key: str) -> str { x.s.text(key, "-") }
+
+/// The app sets something by itself.
+fn Studio.changed(mut x: Studio) needs { ui.WindowHost } {
+    x.w.invalidate()
+    x.rest(300)
+}
+
 fn Studio.shot(mut x: Studio, dir: str, name: str) -> bool needs { ui.WindowHost } {
     x.rest(400)
     x.sh.screenshot("$dir/$name.png")

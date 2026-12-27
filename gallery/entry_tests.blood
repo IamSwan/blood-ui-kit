@@ -1,0 +1,48 @@
+/// What people type, read and press, by the pointer and by the keys.
+namespace gallery
+
+priv const NOTE_AT: (f32, f32) = (300.0, 212.0)
+
+/// Everything of the text screen fits.
+priv fn texts() -> Studio needs { ui.WindowHost, buk.Host, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let x = Studio.open(1100.0, 1090.0, true, false, .App)?
+    x.place(4)
+    x
+}
+
+test "enter breaks the line and tab leaves" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = texts()?
+        let _ = x.s.texts.insert("note", "")
+        x.changed()
+        x.click(NOTE_AT.0, NOTE_AT.1)
+        x.typed("a")
+        x.key(.Space)
+        x.key(.Space)
+        x.key(.Enter)
+        x.key(.Space)
+        x.typed("b")
+        assert x.text("note") == "a  \n b"
+        x.key(.Tab)
+        x.typed("x")
+        x.back()
+        x.typed("c")
+        assert x.text("note") == "a  \n bc"
+        assert x.text("empty-note") == "x"
+        x.close()
+    }
+}
+
+test "a dialog selects the text of its first field" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = Studio.open(1560.0, 1100.0, true, false, .Reference)?
+        x.click(650.0, 52.0)
+        x.key(.Escape)
+        x.s.asks = true
+        x.changed()
+        let _ = x.shot("E:/project/blood-ui-kit/out", "asked")
+        x.typed("n")
+        assert x.text("ref-asked") == "n"
+        x.close()
+    }
+}

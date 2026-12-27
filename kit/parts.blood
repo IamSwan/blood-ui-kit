@@ -162,10 +162,10 @@ pub struct Empty<M> {
 pub fn empty<M: std.Clone>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, e: buk.Empty<M>) {
     let top: f32 = if k.t.low { 48.0 } else { 84.0 }
     v.col(key, ui.Box { align: .Center, pad: ui.Insets { left: 0.0, top, right: 0.0, bottom: 48.0 } }) { mut v =>
-        centred(mut v, "title", e.title, .H2, buk.TEXT_H2, k.t.ink)
+        centred(k, mut v, "title", e.title, .H2, buk.TEXT_H2, k.t.ink)
         v.describe_heading()
         v.spacer("space", .Fixed { pt: 1.0 }, .Fixed { pt: 8.0 })
-        centred(mut v, "text", e.text, .Text, buk.TEXT_BODY, k.t.soft)
+        centred(k, mut v, "text", e.text, .Text, buk.TEXT_BODY, k.t.soft)
         if e.main is .Some(_) || e.other is .Some(_) {
             v.row("actions", ui.Box { w: .Hug, gap: 8.0, pad: ui.Insets { left: 0.0, top: 20.0, right: 0.0, bottom: 0.0 } }) { mut v =>
                 if e.other is .Some((text, msg)) { button(k, mut v, "other", buk.Button { text: text.clone() }, msg.clone()) }
@@ -176,9 +176,9 @@ pub fn empty<M: std.Clone>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, 
 }
 
 /// Text in the middle, on as many lines as it needs.
-fn centred<M>(mut v: ui.View<buk.Msg<M>>, key: str, text: str, cut: buk.Cut, size: f32, color: ui.Color) {
-    let font = buk.font(cut, size)
-    font.align = .Center
-    let s = v.style(ui.Style { color: .Some(color), font })
-    v.text_box(key, text, .Fill, .Hug, s)
+fn centred<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, text: str, cut: buk.Cut, size: f32, color: ui.Color) {
+    let g = v.open_col(key, ui.Box {})
+    let room = k.size_of(v.scope_id(), ui.Size { w: 420.0, h: 0.0 }).w
+    lines(mut v, "lines", text, cut, size, color, room, .Center)
+    v.end(move g)
 }

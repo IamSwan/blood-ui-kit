@@ -38,9 +38,17 @@ fn lines<M>(mut v: ui.View<buk.Msg<M>>, key: str, text: str, cut: buk.Cut, size:
     let all = lay(mut v, text, buk.font(cut, size), width, true)
     v.col(key, ui.Box { w: .Fixed { pt: width } }) { mut v =>
         for i in 0..all.len() {
-            v.text_box("l$i", std.text.trim_end(text[all[i].from..all[i].to]), .Fill, .Fixed { pt: line(size) }, s)
+            // Only the whole paragraph is rounded up, not each of its lines.
+            let high = if i + 1 == all.len() { line_top(size, i + 1, true) } else { line_top(size, i + 1, false) } - line_top(size, i, false)
+            v.text_box("l$i", std.text.trim_end(text[all[i].from..all[i].to]), .Fill, .Fixed { pt: high }, s)
         }
     }
+}
+
+/// Where line `i` of a paragraph starts; `end`: where the paragraph ends that has `i` lines.
+fn line_top(size: f32, i: u64, end: bool) -> f32 {
+    let at = i.to_f32() * size * 1.303
+    if end { std.f32.ceil(at) } else { std.f32.floor(at + 0.53) }
 }
 
 /// How high a line of text is.

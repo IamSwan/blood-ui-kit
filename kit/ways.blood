@@ -62,8 +62,8 @@ pub fn choice_cards<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, c: b
 priv fn way_high<M>(mut v: ui.View<buk.Msg<M>>, c: buk.Way, w: f32) -> f32 {
     let h: f32 = 32.0
     if c.icon is .None { if c.badge != "" { h += 34.0 } } else { h += 34.0 }
-    h += lay(mut v, c.title, buk.font(.H3, buk.TEXT_H3), w - 56.0, true).len().to_f32() * line(buk.TEXT_H3)
-    if c.text != "" { h += 4.0 + lay(mut v, c.text, buk.font(.Text, buk.TEXT_SMALL), w - 32.0, true).len().to_f32() * line(buk.TEXT_SMALL) }
+    h += line_top(buk.TEXT_H3, lay(mut v, c.title, buk.font(.H3, buk.TEXT_H3), w - 56.0, true).len(), true)
+    if c.text != "" { h += 4.0 + line_top(buk.TEXT_SMALL, lay(mut v, c.text, buk.font(.Text, buk.TEXT_SMALL), w - 32.0, true).len(), true) }
     h
 }
 

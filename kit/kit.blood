@@ -124,6 +124,8 @@ pub linear struct Kit<M> {
     screen: ui.Id = ui.NO_KEY
     screen_now: std.sync.Mutex<ui.Id>
     start: std.sync.Mutex<ui.Id>
+    /// The text that takes the focus next is selected.
+    whole_text: bool = false
     toasts: buk.Toasts<M>
     toast_open: bool = false
     /// Where a message stands when not at the bottom in the middle: above what the app has there, and beside a sidebar.
