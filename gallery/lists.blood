@@ -1,0 +1,134 @@
+/// The long list, the choice cards, the lists to pick several from, and lists of colours.
+namespace gallery
+
+priv fn sheet_box(k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>, pad: f32) -> ui.Box {
+    ui.Box { h: .Fixed { pt: 440.0 }, pad: ui.Insets.all(pad), style: v.style(ui.Style { bg: .Some(k.t.sheet), radius: buk.RADIUS_SHEET }) }
+}
+
+fn lists_screen(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
+    buk.screen(k, mut v, "lists", buk.Screen {}) { mut v =>
+        buk.head(k, mut v, buk.Head { page: true, title: "Lists", sub: "Long lists, and choices that need words." }) { mut _v => () }
+        buk.page_body(k, mut v, "body", buk.Page { gap: 36.0, keep: true }) { mut v =>
+            section(k, mut v, "ways", "Choice cards") { mut v =>
+                buk.choice_cards(k, mut v, "ways", buk.Choices { name: "How to share", current: s.choice("way", 0) }, [
+                    buk.Way { icon: .LinkOut, title: "With a link", text: "Everyone who has the link can see the pictures. You can take it back.", badge: "Fast" }
+                    buk.Way { icon: .Copy, title: "As a copy", text: "The pictures go out as files. What you change later stays with you." }
+                    buk.Way { icon: .Layers, title: "Together", text: "Others can add pictures and change them. Everyone sees who did what.", badge: "New" }
+                    buk.Way { icon: .Upload, title: "On a disk", text: "For a computer without a network.", disabled: true, tip: "There is no disk in this computer." }
+                ], { i => .Choose { key: "way", i, say: "way$i" } })
+                k.start_here(v)
+            }
+            buk.columns(k, mut v, "columns", { _w, mut v => long_list(s, k, mut v) }, { _w, mut v => pick_several(s, k, mut v) })
+            section(k, mut v, "times", "Choice cards of words alone, none chosen") { mut v =>
+                buk.choice_cards(k, mut v, "times", buk.Choices { name: "How long to keep it", current: s.choice("time", -1) }, [
+                    buk.Way { title: "For a week", text: "Then it is deleted. You get a message a day before." }
+                    buk.Way { title: "For a year", text: "Good for work that comes back every season. You can make it longer at any time, and nothing is lost when you do." }
+                    buk.Way { title: "For ever", text: "Until you delete it yourself." }
+                ], { i => .Choose { key: "time", i, say: "" } })
+            }
+            colours_section(s, k, mut v)
+        }
+    }
+}
+
+priv fn long_list(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
+    let added = s.added
+    let now = s.entry
+    section(k, mut v, "long", "A long list") { mut v =>
+        let box = sheet_box(k, mut v, 8.0)
+        v.col("sheet", box) { mut v =>
+            buk.list(k, mut v, "entries", buk.List { name: "Pictures", on: .Sheet, count: ENTRIES + added, row_height: 52.0, current: now, keep: true },
+                { i => entry_heads(i, added) }, { i, pressed => .Entry { i, pressed } }, { i => buk.ListRow { name: entry_at(i, added).name } }) { move look, mut v => entry_row(s, k, mut v, look) }
+        }
+        v.row("buttons", line_of(8.0)) { mut v =>
+            buk.button(k, mut v, "add", buk.Button { text: "Add one on top", small: true }, .AddEntry)
+            buk.button(k, mut v, "middle", buk.Button { text: "Show the middle", small: true }, .Show { i: ((ENTRIES + added) / 2).to_i64() })
+            buk.button(k, mut v, "open", buk.Button { text: "Show the open one", small: true }, .Show { i: now })
+        }
+    }
+}
+
+priv fn entry_row(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>, look: buk.RowLook) {
+    let e = entry_at(look.index, s.added)
+    buk.picture_view(k, mut v, "picture", s.picture(e.picture), ui.Box { w: .Fixed { pt: 56.0 }, h: .Fixed { pt: 36.0 } }, buk.RADIUS_CONTROL)
+    v.col("words", ui.Box {}) { mut v =>
+        buk.words_cut(mut v, "name", e.name, .Strong, buk.TEXT_BODY, k.t.ink)
+        buk.label(k, mut v, "line", e.line)
+    }
+    let i = look.index
+    buk.button(k, mut v, "delete", buk.Button { icon: .Trash, tip: "Delete", small: true, kind: .Quiet, skip: i != s.entry }, .Say { what: "delete$i" })
+}
+
+priv fn pick_several(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
+    section(k, mut v, "several", "Pick several") { mut v =>
+        let box = sheet_box(k, mut v, 14.0)
+        v.col("sheet", box) { mut v =>
+            buk.pick_list(k, mut v, "languages", buk.Picks { name: "Languages", on: .Sheet, entries: s.languages.clone() }, { i => .Language { i } }, .NoLanguages)
+        }
+        v.row("a", line_of(8.0)) { mut v =>
+            buk.pick_button(k, mut v, "languages", buk.PickButton { none: "No language", picks: buk.Picks { name: "Languages", entries: s.languages.clone() } }, { i => .Language { i } }, .NoLanguages)
+            buk.button(k, mut v, "dialog", buk.Button { text: "In a dialog" }, .Picks { on: true })
+        }
+        v.row("b", line_of(8.0)) { mut v =>
+            buk.pick_button(k, mut v, "sides", buk.PickButton { none: "No side", small: true, picks: buk.Picks { name: "Sides", entries: s.sides.clone() } }, { i => .Side { i } }, .NoSides)
+            buk.pick_button(k, mut v, "none", buk.PickButton { none: "No side", small: true, picks: buk.Picks { name: "Sides", entries: sides(false) } }, { _ => .Nothing }, .Nothing)
+            buk.pick_button(k, mut v, "off", buk.PickButton { small: true, disabled: true, picks: buk.Picks { name: "Sides", entries: s.sides.clone() } }, { _ => .Nothing }, .Nothing)
+        }
+    }
+}
+
+fn picks_dialog(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
+    let d: buk.Dialog<Do> = buk.Dialog { title: "Languages", text: "The names of the pictures are translated into these.", main: .Some(("Done", .Picks { on: false })), own_focus: true }
+    buk.dialog(k, mut v, "picks", d) { mut v =>
+        v.col("in", ui.Box { pad: ui.Insets { left: 0.0, top: 16.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+            buk.pick_list(k, mut v, "languages", buk.Picks { name: "Languages", on: .Pop, entries: s.languages.clone() }, { i => .Language { i } }, .NoLanguages)
+        }
+    }
+}
+
+@inline
+priv fn part(k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>, key: str, title: str, body: |mut ui.View<buk.Msg<Do>>| -> ()) {
+    let g = v.open_col(key, ui.Box { gap: 12.0 })
+    buk.soft(k, mut v, "title", title)
+    body(mut v)
+    v.end(move g)
+}
+
+priv fn dyes(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>, which: u64, name: str, swatch: str, most: u64) {
+    buk.colour_field(k, mut v, "colours", buk.Colours { name: name.clone(), colours: s.colours[which].clone(), most, disabled: !s.dyeable, swatch: swatch.clone() }, { d => .Dyes { which, d } })
+}
+
+/// A gradient through any number of colours: one piece between every two of them.
+priv fn preview(mut v: ui.View<buk.Msg<Do>>, wide: f32, colours: [u32]) {
+    let pieces = std.num.max(1, colours.len.to_i64() - 1).to_u64()
+    let each = wide / pieces.to_f32()
+    let round = v.style(ui.Style { radius: buk.RADIUS_CARD, clip_children: true })
+    v.row("preview", ui.Box { h: .Fixed { pt: 52.0 }, style: round }) { mut v =>
+        for i in 0..pieces {
+            let w = std.f32.floor((i + 1).to_f32() * each + 0.5) - std.f32.floor(i.to_f32() * each + 0.5)
+            let from = buk.rgb(colours[i])
+            let to = buk.rgb(colours[std.num.min(i + 1, colours.len - 1)])
+            let style = v.style(ui.Style { gradient: .Some(ui.Gradient { from, to, vertical: false }) })
+            v.rect("piece$i", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: 52.0 }, style })
+        }
+    }
+}
+
+/// One colour, a gradient, and a row that wraps.
+fn colours_section(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
+    section(k, mut v, "colours", "Colours") { mut v =>
+        v.col("in", ui.Box { gap: 28.0 }) { mut v =>
+            buk.columns(k, mut v, "columns", { w, mut v => gradient_part(s, k, mut v, w) }, { _w, mut v =>
+                part(k, mut v, "one", "One colour") { mut v => dyes(s, k, mut v, 0, "Label", "Colour of the label", 1) }
+            })
+            part(k, mut v, "many", "As many as you like") { mut v => dyes(s, k, mut v, 2, "Palette", "", 0) }
+        }
+    }
+}
+
+priv fn gradient_part(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>, wide: f32) {
+    part(k, mut v, "gradient", "A gradient") { mut v =>
+        dyes(s, k, mut v, 1, "Gradient", "", 0)
+        preview(mut v, wide, s.colours[1][0..])
+    }
+}

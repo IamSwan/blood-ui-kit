@@ -8,7 +8,7 @@ pub struct Row {
     sub: str = ""
     icon: buk.Icon = .None
     /// Instead of the icon: 44 by 20, unless the menu says otherwise.
-    picture: Option<ui.ImageId> = .None
+    picture: Option<buk.Pic> = .None
     /// The chosen one of several.
     checked: bool = false
     disabled: bool = false
@@ -278,9 +278,9 @@ priv fn menu_row<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, m: buk.Menu, i: u
     on
 }
 
-priv fn row_picture<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, m: buk.Menu, p: ui.ImageId) {
+priv fn row_picture<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, m: buk.Menu, p: buk.Pic) {
     let s = v.style(ui.Style { radius: 6.0, border_w: 1.0, border: .Some(k.t.edge) })
-    v.image_styled("picture", ui.Size { w: m.picture_w, h: m.picture_h }, p, s)
+    v.image_styled("picture", ui.Size { w: m.picture_w, h: m.picture_h }, k.image_of(p, m.picture_w, m.picture_h, false), s)
     v.decorative()
 }
 /// After a frame: the focus goes into what has just opened, and what lost its owner closes.

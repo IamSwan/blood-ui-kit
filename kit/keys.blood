@@ -38,6 +38,7 @@ pub struct KeyField<M> {
 }
 
 /// A key that went down or up in a field that waits.
+@derive(Copy)
 pub struct Heard {
     pub key: ui.KeyIn
     pub mods: ui.Mods

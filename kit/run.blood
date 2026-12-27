@@ -17,6 +17,7 @@ fn whole<S, M: std.Clone + std.Storable>(
         v.key(.Tab, ui.Mods {}, .Kit(.Tab { back: false }))
         v.key(.Tab, ui.Mods { shift: true }, .Kit(.Tab { back: true }))
         k.docked.with { mut d => d = false }
+        k.pictures.with { mut p => p.frame += 1 }
         draw(s, k, mut v)
         // The engine draws a focus ring of its own, except when a node says it stands for the control. The kit draws
         // its ring itself, so that node is nowhere.
@@ -186,6 +187,7 @@ pub fn picture<S, M: std.Clone + std.Storable>(
     let kind = w.step_host_with(s, mut sh) { s, mut v => whole(s, k, mut v, draw) }
     let _ = sh.present_offscreen(mut w, kind, false)
     k.mind_shades(mut sh, mut w)
+    k.mind_pictures(mut sh, mut w)
 }
 
 /// Runs a window until it closes.
@@ -233,6 +235,7 @@ pub fn Kit.run<S, M: std.Clone + std.Storable>(
         k.settle(mut w)
         k.tell_late(mut s, mut w, update)
         k.mind_shades(mut sh, mut w)
+        k.mind_pictures(mut sh, mut w)
         let copied = k.clip.with { mut c => std.mem.replace(mut c, .None) }
         if copied is .Some(text) {
             let _ = ui.engine.host_clipboard_write(sh.core.host_handle(), text)
@@ -286,6 +289,10 @@ pub fn Kit.settle<M: std.Clone + std.Storable>(mut k: buk.Kit<M>, mut w: ui.Scen
         k.menu_wish = .None
         if wait > 0 { k.menu_wish = .Some((id, wait - 1)) }
         else if w.rect_of(id) is .Some(at) { k.open = .Some(buk.Open { id, at, apart: 6.0 }) }
+        changed = true
+    }
+    if k.stale {
+        k.stale = false
         changed = true
     }
     k.mind_picks(w)

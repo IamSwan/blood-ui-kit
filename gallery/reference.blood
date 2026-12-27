@@ -1,10 +1,6 @@
 /// Every widget at the places the kit's original has them on its reference page, to compare the pictures.
 namespace gallery
 
-struct Ref { name: str = "Midnight rain", other: str = "", sought: str = "", both: bool = true, move_on: bool = false, slide: f32 = 0.4 }
-
-priv fn line_of(gap: f32) -> ui.Box { ui.Box { w: .Hug, gap, align: .Center } }
-
 priv fn ref_buttons(k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>, key: str, on: buk.Ground) {
     v.col(key, ui.Box { gap: 12.0 }) { mut v =>
         v.row("a", line_of(8.0)) { mut v =>
@@ -61,36 +57,74 @@ fn reference(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
         v.col("middle", ui.Box { w: .Fixed { pt: 560.0 }, gap: 24.0 }) { mut v => ref_middle(s, k, mut v) }
         v.col("right", ui.Box { w: .Fixed { pt: 360.0 }, gap: 24.0 }) { mut v => ref_right(k, mut v) }
     }
+    if s.asks { ref_dialog(s, k, mut v) }
 }
 
 priv fn ref_middle(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
     v.row("top", line_of(8.0)) { mut v =>
-        buk.button(k, mut v, "menu", buk.Button { text: "60HE+", icon: .Presets, icon_after: .ChevronDown, kind: .Quiet, strong: true }, .Nothing)
-        buk.search(k, mut v, "search", buk.Search { text: s.r.sought.clone() }, { t => .Sought { text: t.clone() } })
-        buk.button(k, mut v, "delete", buk.Button { text: "Delete" }, .Nothing)
+        buk.menu_button(k, mut v, "menu", buk.Button { text: "60HE+", icon: .Presets, kind: .Quiet, strong: true }, ref_rows(), { i => .Say { what: "menu$i" } })
+        buk.search(k, mut v, "search", buk.Search { text: s.text("sought", "") }, { t => .Told { key: "sought", text: t.clone(), say: "search=$t" } })
+        buk.button(k, mut v, "delete", buk.Button { text: "Delete" }, .Asks { on: true, say: "" })
     }
     v.col("sliders", ui.Box {}) { mut v =>
-        buk.slider_row(k, mut v, "speed", buk.Slider { name: "Speed", value: s.r.slide, said: "0.4x" }, 80.0, { e => .Slide { to: e.value } })
+        buk.slider_row(k, mut v, "speed", buk.Slider { name: "Speed", value: s.amount("ref-speed", 0.4), said: "0.4x" }, 80.0, { e => .Slide { key: "ref-speed", to: e.value } })
         buk.slider_row(k, mut v, "warmth", buk.Slider { name: "Warmth", value: 0.5, both: true, said: "0" }, 80.0, { _ => .Nothing })
         buk.slider_row(k, mut v, "fade", buk.Slider { name: "Fade", value: 1.0, said: "100%" }, 80.0, { _ => .Nothing })
         buk.slider_row(k, mut v, "scale", buk.Slider { name: "Scale", said: "0%", disabled: true }, 80.0, { _ => .Nothing })
     }
     v.row("switches", line_of(24.0)) { mut v =>
-        buk.switch(k, mut v, "both", buk.Switch { text: "Both ways", checked: s.r.both }, { on => .Both { on } })
-        buk.switch(k, mut v, "move", buk.Switch { text: "Move", checked: s.r.move_on }, { on => .MoveOn { on } })
+        buk.switch(k, mut v, "both", buk.Switch { text: "Both ways", checked: s.flag("ref-both", true) }, { on => .Flip { key: "ref-both", on } })
+        buk.switch(k, mut v, "move", buk.Switch { text: "Move", checked: s.flag("ref-move", false) }, { on => .Flip { key: "ref-move", on } })
         buk.switch(k, mut v, "start", buk.Switch { name: "Start with Windows", checked: true, disabled: true }, { _ => .Nothing })
     }
     v.row("fields", ui.Box { gap: 16.0 }) { mut v =>
         v.col("one", ui.Box { w: .Fixed { pt: 176.0 } }) { mut v =>
-            buk.field(k, mut v, "name", buk.Field { name: "Name", text: s.r.name.clone() }, { t => .Named { text: t.clone() } })
+            buk.field(k, mut v, "name", buk.Field { name: "Name", text: s.text("ref-name", "Midnight rain") }, { t => .Type { key: "ref-name", text: t.clone() } })
         }
         v.col("two", ui.Box {}) { mut v =>
-            buk.field(k, mut v, "name", buk.Field { name: "Name", tall: true, text: s.r.other.clone(), hint: "Name of the look", error: "A look has this name already." },
-                { t => .Other { text: t.clone() } })
+            buk.field(k, mut v, "name", buk.Field { name: "Name", tall: true, text: s.text("ref-other", ""), hint: "Name of the look", error: "A look has this name already." },
+                { t => .Type { key: "ref-other", text: t.clone() } })
+        }
+    }
+    let names: [str; 3] = ["Midnight rain", "A look with a name that is too long", "Tide"]
+    v.row("cards", ui.Box { w: .Hug, gap: buk.GAP_CARD }) { mut v =>
+        for i in 0u64..3 {
+            buk.card(k, mut v, buk.Cards { count: 3 }, i, buk.Card { text: names[i].clone(), note: if i == 0 { "Not saved" } else { "" }, chosen: i == 0, picture: if i < 2 { s.plain } else { .None } }, .Say { what: "card$i" })
+        }
+    }
+    v.row("large", ui.Box { w: .Hug, gap: buk.GAP_LARGE }) { mut v =>
+        for i in 0u64..2 {
+            buk.large_card(k, mut v, buk.Cards { count: 2, columns: 2 }, i, buk.LargeCard {
+                text: if i == 0 { "Aurora" } else { "Embers" }, line: if i == 0 { "Northern lights over dark keys" } else { "On your keyboard now" }
+                line_icon: if i == 1 { .Check } else { .None }, badge: if i == 0 { "In My looks" } else { "" }, chosen: i == 1, action: "Use", picture: s.plain, width: 270.0
+            }, true, .Say { what: "open$i" }, .Some(.Say { what: "use$i" }), ref_rows, { _ => .Nothing })
         }
     }
     buk.band(k, mut v, "offline", buk.Band { icon: .Alert, text: "Can't reach the presets. These are the ones from your last visit.", action: .Some(("Try again", .Nothing)) })
     buk.band(k, mut v, "loading", buk.Band { icon: .Clock, text: "Loading presets" })
+    v.row("toasts", line_of(8.0)) { mut v =>
+        buk.message(k, mut v, "deleted", "Deleted Midnight rain", "Undo", false, .Say { what: "undo" })
+        buk.message(k, mut v, "disk", "Can't write to the disk", "", true, .Nothing)
+    }
+}
+
+priv fn ref_rows() -> buk.Menu {
+    let m = rows()
+    m.rows[1].keys = ""
+    m
+}
+
+priv fn ref_dialog(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
+    let d: buk.Dialog<Do> = buk.Dialog {
+        title: "Rename this look", text: "The name shows up in My looks and on the keyboard's own card.", own_focus: true
+        main: .Some(("Rename", .Asks { on: false, say: "accepted" })), cancel: .Some(("Cancel", .Asks { on: false, say: "cancelled" }))
+    }
+    buk.dialog(k, mut v, "rename", d) { mut v =>
+        v.col("in", ui.Box { pad: ui.Insets { left: 0.0, top: 18.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+            own_field(s, k, mut v, "ref-asked", buk.Field { name: "Name", tall: true, on: .Pop, text: "Midnight rain" })
+            k.start_here(v)
+        }
+    }
 }
 
 priv fn ref_right(k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {

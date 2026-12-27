@@ -21,6 +21,15 @@ pub fn words_wrap<M>(mut v: ui.View<buk.Msg<M>>, key: str, text: str, cut: buk.C
     v.text_box(key, text, .Fill, .Hug, s)
 }
 
+/// A number at the end of a row: right-aligned in a place that is wide enough for all it can be.
+pub fn words_right<M>(mut v: ui.View<buk.Msg<M>>, key: str, text: str, cut: buk.Cut, size: f32, color: ui.Color, width: f32) {
+    let font = buk.font(cut, size)
+    font.align = .Right
+    let s = v.style(ui.Style { color: .Some(color), font })
+    v.text_box(key, text, .Fixed { pt: width }, .Fixed { pt: line(size) }, s)
+    v.decorative()
+}
+
 /// Text on as many lines as it needs in `width`, which each line has its whole height in.
 fn lines<M>(mut v: ui.View<buk.Msg<M>>, key: str, text: str, cut: buk.Cut, size: f32, color: ui.Color, width: f32, align: ui.TextAlign = .Left) {
     let font = buk.font(cut, size)

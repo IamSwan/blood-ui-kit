@@ -1,0 +1,138 @@
+/// One screen of each kind, as an app builds it.
+namespace gallery
+
+/// One thing in the middle, its settings beside it and its tools under it.
+fn stage_sample(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
+    buk.screen(k, mut v, "stage", buk.Screen { fades: false }) { mut v =>
+        buk.head_menu(k, mut v, buk.Head { title: "Harbour", sub: "Picture 3 of 12", leads: .Some(.Say { what: "sub" }) }, rows(), { i => .Say { what: "menu$i" } }) { mut v =>
+            buk.button(k, mut v, "delete", buk.Button { icon: .Trash, tip: "Delete" }, .Say { what: "delete" })
+            buk.button(k, mut v, "done", buk.Button { text: "Done", kind: .Main }, .Say { what: "done" })
+        }
+        buk.stage(k, mut v, true) { mut v =>
+            // Off the head as the column is, and as far over the dock as the padding in it.
+            v.col("place", ui.Box { h: .Fill, pad: ui.Insets { left: 0.0, top: 12.0, right: 0.0, bottom: k.t.dock_pad } }) { mut v =>
+                buk.picture_view(k, mut v, "picture", s.picture(0), ui.Box { h: .Fill }, buk.RADIUS_SHEET)
+            }
+            buk.side(k, mut v) { mut v => stage_side(s, k, mut v) }
+        }
+        buk.dock(k, mut v, buk.Dock { sheet: true }) { mut v =>
+            v.col("in", ui.Box { h: .Fill, justify: .SpaceBetween }) { mut v => stage_dock(s, k, mut v) }
+        }
+    }
+}
+
+priv fn stage_side(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
+    buk.side_group(k, mut v, "light", "Light", .None) { mut v =>
+        own_slider(s, k, mut v, "exposure", buk.Slider { name: "Exposure", value: 0.62, both: true, said: "+0.4" }, 68.0)
+        own_slider(s, k, mut v, "contrast", buk.Slider { name: "Contrast", value: 0.5, both: true, said: "0" }, 68.0)
+        own_slider(s, k, mut v, "shadows", buk.Slider { name: "Shadows", value: 0.3, said: "30%" }, 68.0)
+    }
+    let tone = s.flag("tone", true)
+    buk.side_group(k, mut v, "tone", "Tone", .Some((tone, .Flip { key: "tone", on: !tone }))) { mut v =>
+        buk.setting(k, mut v, "colour", buk.Setting { title: "Colour", disabled: !tone }) { mut v =>
+            buk.segments(k, mut v, "colour", buk.Segments { name: "Colour", low: true, current: s.choice("colour", 0) }, [buk.Choice { text: "Warm" }, buk.Choice { text: "Cool" }],
+                { i => .Choose { key: "colour", i, say: "" } })
+        }
+        own_slider(s, k, mut v, "tone-amount", buk.Slider { name: "Amount", value: 0.7, said: "70%", disabled: !tone }, 68.0)
+    }
+    buk.side_group(k, mut v, "file", "File", .None) { mut v =>
+        buk.setting(k, mut v, "keep", buk.Setting { title: "Keep the original" }) { mut v => own_switch(s, k, mut v, "keep", "Keep the original", "", true) }
+        buk.setting(k, mut v, "type", buk.Setting { title: "Type" }) { mut v =>
+            buk.menu_button(k, mut v, "menu", buk.Button { text: "PNG", kind: .Plain, small: true }, types(false), { _ => .Nothing })
+        }
+    }
+}
+
+priv fn stage_dock(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
+    v.row("export", ui.Box { gap: 24.0, align: .Center }) { mut v =>
+        v.col("bar", ui.Box {}) { mut v => buk.progress(k, mut v, "progress", buk.Progress { label: "Exporting 12 pictures", text: "5 of 12, about 2 minutes left", value: s.done }) }
+        buk.button(k, mut v, "stop", buk.Button { text: "Stop", on: .Sheet }, .Say { what: "stop" })
+    }
+    buk.chips(k, mut v, "view", buk.Chips { name: "View", on: .Sheet, current: s.choice("view", 0) }, [buk.Choice { text: "Picture" }, buk.Choice { text: "Original" }],
+        { i => .Choose { key: "view", i, say: "view$i" } })
+    k.start_here(v)
+    let sets = [s.flag("set0", false), s.flag("set1", true), s.flag("set2", true)]
+    buk.toggle_chips(k, mut v, "overlays", buk.Chips { name: "Overlays", on: .Sheet }, [buk.Choice { text: "Grid" }, buk.Choice { text: "Clipping" }, buk.Choice { text: "Names" }], sets,
+        { i => .Turn { key: "set$i", on: !sets[i.to_u64()] } })
+}
+
+/// A list of large cards.
+fn page_sample(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
+    let chosen = s.choice("open", 1)
+    buk.screen(k, mut v, "page", buk.Screen {}) { mut v =>
+        buk.head(k, mut v, buk.Head { page: true, title: "Pictures", sub: "Pick one to open it." }) { mut v =>
+            buk.search(k, mut v, "search", buk.Search { text: s.text("page-sought", "") }, { t => .Type { key: "page-sought", text: t.clone() } })
+            buk.button(k, mut v, "import", buk.Button { text: "Import a file", icon: .Plus }, .Nothing)
+        }
+        buk.filter_row(k, mut v) { mut v =>
+            buk.chips(k, mut v, "show", buk.Chips { name: "Show", current: s.choice("page-show", 0) }, [buk.Choice { text: "All" }, buk.Choice { text: "Edited" }, buk.Choice { text: "Shared", mark: .LinkOut }],
+                { i => .Choose { key: "page-show", i, say: "" } })
+        }
+        buk.page_body(k, mut v, "body", buk.Page { keep: true }) { mut v =>
+            buk.card_grid(k, mut v, "grid", buk.Grid { count: 18, narrowest: 340.0 }) { move cards, i, width, mut v =>
+                let on = i.to_i64() == chosen
+                let made: Vec<buk.Mark> = if i == 2 { [buk.Mark { icon: .Mix, text: "Blend" }, buk.Mark { icon: .Brush, text: "Paint" }] } else { [] }
+                buk.large_card(k, mut v, cards, i, buk.LargeCard {
+                    text: NAMES[i % 6].clone(), line: if on { "In use" } else { "Changed yesterday" }, line_icon: if on { .Check } else { .None }
+                    badge: if i == 3 { "Kept" } else { "" }, made: move made, made_text: if i == 2 { "Blend and paint" } else { "" }
+                    picture: s.picture(i), chosen: on, action: "Use", width
+                }, true, .Say { what: "open$i" }, .Some(.Choose { key: "open", i: i.to_i64(), say: "use$i" }), rows, { row => .Say { what: "row$row" } })
+                if i == 0 { k.start_here(v) }
+            }
+        }
+    }
+}
+
+/// Settings. Every change applies at once.
+fn settings_sample(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
+    buk.screen(k, mut v, "settings", buk.Screen {}) { mut v =>
+        buk.head(k, mut v, buk.Head { page: true, title: "Settings", sub: "Every change applies at once." }) { mut v =>
+            buk.segments(k, mut v, "pages", buk.Segments { name: "Pages", current: s.choice("pages", 0) }, [buk.Choice { text: "Settings" }, buk.Choice { text: "About" }],
+                { i => .Choose { key: "pages", i, say: "" } })
+            k.start_here(v)
+        }
+        // The title of a group stays in view.
+        buk.page_body(k, mut v, "body", buk.Page { above: 40.0 }) { mut v =>
+            buk.columns(k, mut v, "columns", { _w, mut v => settings_left(s, k, mut v) }, { _w, mut v => settings_right(s, k, mut v) })
+        }
+    }
+}
+
+priv fn settings_left(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
+    v.col("in", ui.Box { gap: 20.0 }) { mut v =>
+        buk.setting_group(k, mut v, "app", "App") { mut v =>
+            buk.setting(k, mut v, "theme", buk.Setting { title: "Theme", text: "System follows Windows." }) { mut v =>
+                buk.segments(k, mut v, "theme", buk.Segments { name: "Theme", current: s.theme }, [buk.Choice { text: "System" }, buk.Choice { text: "Light" }, buk.Choice { text: "Dark" }], { i => .Theme { i } })
+            }
+            buk.setting(k, mut v, "start", buk.Setting { title: "Start with the computer", text: "It waits in the tray." }) { mut v => own_switch(s, k, mut v, "start", "Start with the computer", "", true) }
+            buk.setting(k, mut v, "sound", buk.Setting { title: "Sound of messages", text: "Only for what you started yourself." }) { mut v =>
+                let sound = s.amount("sound", 0.6)
+                let said = "${std.f32.floor(sound * 100.0 + 0.5).to_i64()}%"
+                v.row("slider", ui.Box { w: .Fixed { pt: 180.0 } }) { mut v =>
+                    buk.slider(k, mut v, "sound", buk.Slider { name: "Sound of messages", value: sound, said: said.clone() }, { e => .Slide { key: "sound", to: e.value } })
+                }
+                buk.words_right(mut v, "said", said, .Text, buk.TEXT_BODY, k.t.ink, 44.0)
+            }
+        }
+        buk.setting_group(k, mut v, "files", "Files") { mut v =>
+            buk.setting(k, mut v, "type", buk.Setting { title: "Type of new files", text: "You can change it for each one." }) { mut v =>
+                buk.menu_button(k, mut v, "menu", buk.Button { text: "PNG", kind: .Plain, small: true }, types(true), { _ => .Nothing })
+            }
+            buk.setting(k, mut v, "folder", buk.Setting { title: "Folder", text: "New files go here." }) { mut v => buk.button(k, mut v, "open", buk.Button { text: "Open folder", small: true }, .Nothing) }
+        }
+    }
+}
+
+priv fn settings_right(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
+    v.col("in", ui.Box { gap: 20.0 }) { mut v =>
+        buk.setting_group(k, mut v, "updates", "Updates") { mut v =>
+            buk.setting(k, mut v, "look", buk.Setting { title: "Look for updates", text: "You approve every one." }) { mut v => own_switch(s, k, mut v, "look", "Look for updates", "", true) }
+            buk.setting(k, mut v, "test", buk.Setting { title: "Test versions", text: "Not for this computer.", disabled: true }) { mut v =>
+                buk.switch(k, mut v, "switch", buk.Switch { name: "Test versions", disabled: true }, { _ => .Nothing })
+            }
+        }
+        buk.setting_group(k, mut v, "help", "Help") { mut v =>
+            buk.setting(k, mut v, "reset", buk.Setting { title: "Reset settings", text: "Your files stay." }) { mut v => buk.button(k, mut v, "reset", buk.Button { text: "Reset", small: true }, .Asks { on: true, say: "" }) }
+        }
+    }
+}

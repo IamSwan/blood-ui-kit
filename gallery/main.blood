@@ -1,59 +1,260 @@
+/// Every widget of the kit in every state, and one screen of each kind, in one window.
 namespace gallery
 
 enum Do {
     Nothing
+    /// The log hears of it; some of these words get a message.
+    Say { what: str }
     Place { i: i64 }
-    Theme
-    Sought { text: str }
-    Named { text: str }
-    Other { text: str }
-    Slide { to: f32 }
-    Both { on: bool }
-    MoveOn { on: bool }
+    Theme { i: i64 }
+    /// What a widget of the sample shows now, by its key.
+    Type { key: str, text: str }
+    Told { key: str, text: str, say: str }
+    Slide { key: str, to: f32 }
+    Flip { key: str, on: bool }
+    Turn { key: str, on: bool }
+    Choose { key: str, i: i64, say: str }
+    Asks { on: bool, say: str }
+    Notes { on: bool, say: str }
+    Picks { on: bool }
+    /// The keys of the key field, and those it hears while it waits.
+    Waits { on: bool }
+    Hears { h: buk.Heard }
+    NoKeys
+    Entry { i: i64, pressed: bool }
+    AddEntry
+    Show { i: i64 }
+    Language { i: i64 }
+    NoLanguages
+    Side { i: i64 }
+    NoSides
+    Dyes { which: u64, d: buk.Dyed }
 }
 
-struct State { what: Scenery = .App, n: u64 = 0, place: i64 = 0, r: Ref = Ref {} }
+struct State {
+    what: Scenery = .App
+    place: i64 = 0
+    log: str = ""
+    theme: i64 = 0
+    asks: bool = false
+    notes: bool = false
+    picks: bool = false
+    done: f32 = 0.42
+    pictures: Vec<buk.Photo> = []
+    plain: buk.Pic = .None
+    notices: u64 = 0
+    /// What the widgets of the samples show, by their keys.
+    texts: Map<str, str>
+    amounts: Map<str, f32>
+    flags: Map<str, bool>
+    chosen: Map<str, i64>
+    keys: Vec<str> = []
+    pressed: Vec<str> = []
+    waiting: bool = false
+    entry: i64 = 1
+    added: u64 = 0
+    languages: Vec<buk.Pick> = []
+    sides: Vec<buk.Pick> = []
+    colours: Vec<Vec<u32>> = []
+    dyeable: bool = true
+}
+
+fn State.new(what: Scenery) -> State {
+    State {
+        what
+        texts: Map.new<str, str>(), amounts: Map.new<str, f32>(), flags: Map.new<str, bool>(), chosen: Map.new<str, i64>()
+        keys: ["Ctrl", "Shift", "Space"], languages: languages(), sides: sides(true)
+        colours: [
+            [0xd9623b]
+            [0x2f4b8f, 0xd98a9b, 0xf6d9a8]
+            [
+                0xd9623b, 0xe07f3c, 0xe69d42, 0xe8b84e, 0xd8c25a, 0xb3bd5c, 0x86b065, 0x5aa172, 0x3b9183, 0x2f8094
+                0x356d9e, 0x4559a0, 0x5e4c9c, 0x7b4694, 0x994587, 0xb34a76, 0xc65563, 0x8c5a4a, 0x6d5a50, 0x4d4a48, 0x2c2b2a, 0xf3efe8
+            ]
+        ]
+    }
+}
+
+/// Gives the gallery its pictures.
+fn dress(mut s: State, mut k: buk.Kit<Do>) { for n in 0u64..4 { s.pictures.push(k.photo(landscape(n), SKY_W, SKY_H)) } }
+
+fn State.picture(s: State, n: u64) -> buk.Pic { if s.pictures.len() == 0 { .None } else { .Photo { p: s.pictures[n % s.pictures.len()] } } }
+fn State.text(s: State, key: str, first: str) -> str { s.texts.get_cloned(key) ?? first.clone() }
+fn State.amount(s: State, key: str, first: f32) -> f32 { s.amounts.get_cloned(key) ?? first }
+fn State.flag(s: State, key: str, first: bool) -> bool { s.flags.get_cloned(key) ?? first }
+fn State.choice(s: State, key: str, first: i64) -> i64 { s.chosen.get_cloned(key) ?? first }
 
 fn view(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) { if s.what is .Reference { reference(s, k, mut v) } else { draw(s, k, mut v) } }
 
-fn draw(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
-    v.col("app", ui.Box { h: .Fill }) { mut v =>
-    let places = ["Widgets", "Stage", "Page"]
-    buk.bar(k, mut v, buk.Bar { name: "Gallery", current: s.place }, places, { i => .Place { i } }) { mut v =>
-        buk.button(k, mut v, "theme", buk.Button { text: if k.t.dark { "Light" } else { "Dark" }, kind: .Quiet, strong: true }, .Theme)
+priv fn draw(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
+    let app = v.open_col("app", ui.Box { h: .Fill })
+    buk.bar(k, mut v, buk.Bar { name: "Gallery", current: s.place }, ["Widgets", "Stage", "Page", "Settings", "Text", "Lists"], { i => .Place { i } }) { mut v =>
+        buk.button(k, mut v, "theme", buk.Button { text: if k.t.dark { "Light" } else { "Dark" }, kind: .Quiet }, .Theme { i: if k.t.dark { 1 } else { 2 } })
     }
-    v.col("page", ui.Box { gap: 12.0, pad: ui.Insets.all(24.0) }) { mut v =>
-        buk.h1(k, mut v, "h1", "Heading one")
-        buk.h2(k, mut v, "h2", "Heading two")
-        buk.group_title(k, mut v, "group", "A group")
-        buk.h3(k, mut v, "h3", "Heading three")
-        buk.body(k, mut v, "body", "Body text, 0123456789.")
-        buk.soft(k, mut v, "soft", "Second-level text.")
-        buk.label(k, mut v, "label", "A label")
-        let row = ui.Box { w: .Hug, gap: 8.0, align: .Center }
-        v.row("r1", row) { mut v =>
-            buk.button(k, mut v, "a", buk.Button { text: "Save changes", kind: .Main }, .Nothing)
-            buk.button(k, mut v, "b", buk.Button { text: "Customise", icon: .Sliders }, .Nothing)
-            buk.button(k, mut v, "c", buk.Button { icon: .Trash, tip: "Delete" }, .Nothing)
-            buk.button(k, mut v, "d", buk.Button { text: "Discard", kind: .Quiet }, .Nothing)
-            buk.button(k, mut v, "e", buk.Button { icon: .Close, tip: "Close", kind: .Quiet }, .Nothing)
-            buk.button(k, mut v, "f", buk.Button { text: "Not now", tip: "Nothing to do", disabled: true }, .Nothing)
+    if s.notices > 0 { sample_notices(s, k, mut v) }
+    match s.place {
+        0 => sheet_screen(s, k, mut v)
+        1 => stage_sample(s, k, mut v)
+        2 => page_sample(s, k, mut v)
+        3 => settings_sample(s, k, mut v)
+        4 => texts_screen(s, k, mut v)
+        _ => lists_screen(s, k, mut v)
+    }
+    v.end(move app)
+    if s.asks {
+        let d: buk.Dialog<Do> = buk.Dialog {
+            title: "Rename this picture", text: "The new name shows up everywhere the picture is used."
+            main: .Some(("Rename", .Asks { on: false, say: "accepted" })), cancel: .Some(("Cancel", .Asks { on: false, say: "cancelled" }))
+            far: .Some(("Reset", .Nothing)), own_focus: true
+        }
+        buk.dialog(k, mut v, "rename", d) { mut v =>
+            v.col("in", ui.Box { pad: ui.Insets { left: 0.0, top: 18.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                buk.field(k, mut v, "name", buk.Field { name: "Name", tall: true, on: .Pop, text: s.text("asked", "Harbour") }, { t => .Type { key: "asked", text: t.clone() } })
+            }
         }
     }
-    }
+    if s.place == 4 && s.notes { notes_dialog(s, k, mut v) }
+    if s.place == 5 && s.picks { picks_dialog(s, k, mut v) }
+}
+
+priv fn sample_notices(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
+    let one: buk.Band<Do> = buk.Band { icon: .Download, text: "Version 2 is ready.", action: .Some(("Install", .Say { what: "notice0" })), main: true, other: .Some(("Later", .Say { what: "later0" })) }
+    if s.notices == 1 { buk.notices(k, mut v, [move one]) }
+    else { buk.notices(k, mut v, [move one, buk.Band { icon: .Alert, text: "The app has to start again to use the new folder.", action: .Some(("Start again", .Say { what: "notice1" })) }]) }
+}
+
+fn State.say(mut s: State, mut k: buk.Kit<Do>, what: str) {
+    if what == "" { return }
+    s.log.push(what)
+    s.log.push(";")
+    if what == "delete" { k.toast_undo("Deleted Harbour", .Nothing) }
+    else if what == "done" { k.toast("Saved") }
+    else if what == "stop" { k.toast("Export stopped") }
+    else if what == "accepted" { k.toast("Renamed") }
 }
 
 fn update(mut s: State, mut k: buk.Kit<Do>, move m: Do, mut _c: ui.Cmds<buk.Msg<Do>>) {
     match move m {
-        .Nothing => { s.n += 1 }
+        .Nothing => ()
+        .Say { what } => s.say(mut k, what)
         .Place { i } => { s.place = i }
-        .Theme => { k.want_dark(!k.t.dark) }
-        .Sought { text } => { s.r.sought = move text }
-        .Named { text } => { s.r.name = move text }
-        .Other { text } => { s.r.other = move text }
-        .Slide { to } => { s.r.slide = to }
-        .Both { on } => { s.r.both = on }
-        .MoveOn { on } => { s.r.move_on = on }
+        .Theme { i } => {
+            s.theme = i
+            if i == 0 { k.follow_system() } else { k.want_dark(i == 2) }
+        }
+        .Type { key, text } => { let _ = s.texts.insert(key, move text) }
+        .Told { key, text, say } => {
+            let _ = s.texts.insert(key, move text)
+            s.say(mut k, say)
+        }
+        .Slide { key, to } => { let _ = s.amounts.insert(key, to) }
+        .Flip { key, on } => { let _ = s.flags.insert(key, on) }
+        .Turn { key, on } => {
+            s.say(mut k, key)
+            let _ = s.flags.insert(key, on)
+        }
+        .Choose { key, i, say } => {
+            let _ = s.chosen.insert(key, i)
+            s.say(mut k, say)
+        }
+        .Asks { on, say } => {
+            s.asks = on
+            s.say(mut k, say)
+        }
+        .Notes { on, say } => {
+            s.notes = on
+            s.say(mut k, say)
+        }
+        .Picks { on } => { s.picks = on }
+        .Waits { on } => {
+            s.waiting = on
+            s.pressed = []
+            s.say(mut k, if on { "begin" } else { "end" })
+        }
+        .Hears { h } => s.hears(mut k, h)
+        .NoKeys => {
+            s.keys = []
+            s.say(mut k, "cleared")
+        }
+        .Entry { i, pressed } => {
+            s.entry = i
+            s.say(mut k, "entry$i")
+            if pressed { s.say(mut k, "open$i") }
+        }
+        .AddEntry => {
+            s.added += 1
+            s.entry += 1
+        }
+        .Show { i } => k.reveal_row("entries", i)
+        .Language { i } => {
+            s.languages[i.to_u64()].checked = !s.languages[i.to_u64()].checked
+            s.say(mut k, "language$i")
+        }
+        .NoLanguages => {
+            for i in 0..s.languages.len() { s.languages[i].checked = false }
+            s.say(mut k, "cleared")
+        }
+        .Side { i } => { s.sides[i.to_u64()].checked = !s.sides[i.to_u64()].checked }
+        .NoSides => { s.sides = sides(false) }
+        .Dyes { which, d } => s.dye(mut k, which, d)
+    }
+}
+
+/// A key field that waits: the keys held down show, and the first that is no modifier ends it.
+priv fn State.hears(mut s: State, mut k: buk.Kit<Do>, h: buk.Heard) {
+    if h.repeat { return }
+    let held = Vec.new<str>()
+    if h.mods.ctrl { held.push("Ctrl") }
+    if h.mods.opt { held.push("Alt") }
+    if h.mods.shift { held.push("Shift") }
+    if h.down { if key_name(h.key) is .Some(name) {
+        held.push(move name)
+        s.keys = move held
+        s.pressed = []
+        s.waiting = false
+        s.say(mut k, "keys")
+        return
+    } }
+    s.pressed = move held
+}
+
+priv fn key_name(key: ui.KeyIn) -> Option<str> {
+    match key {
+        .Space => .Some("Space")
+        .Enter => .Some("Enter")
+        .Left => .Some("Left")
+        .Right => .Some("Right")
+        .Up => .Some("Up")
+        .Down => .Some("Down")
+        .Home => .Some("Home")
+        .End => .Some("End")
+        .F { n } => .Some("F$n")
+        .Char { ch } => if ch >= 0x61 && ch <= 0x7a { .Some(LETTERS[(ch - 0x61).to_u64()..(ch - 0x60).to_u64()].clone()) } else { .None }
+        _ => .None
+    }
+}
+
+priv const LETTERS: str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+priv fn State.dye(mut s: State, mut k: buk.Kit<Do>, which: u64, d: buk.Dyed) {
+    match d {
+        .Edited { i, colour } => {
+            s.colours[which][i] = colour
+            s.say(mut k, if which == 0 { "one" } else if which == 1 { "edited$i" } else { "many$i" })
+        }
+        .Added { colour } => {
+            s.colours[which].push(colour)
+            s.say(mut k, "added")
+        }
+        .Removed { i } => {
+            let _ = s.colours[which].remove(i) ?? 0u32
+            s.say(mut k, "removed$i")
+        }
+        .Moved { from, to } => {
+            let colour = s.colours[which].remove(from) ?? 0u32
+            s.colours[which].insert(to, colour) ?? ()
+            s.say(mut k, "moved$from-$to")
+        }
     }
 }
 
@@ -61,12 +262,12 @@ pub fn main() -> u8 {
     provide { std.sys.Host, buk.Host, buk.Frame, ui.WindowHost } {
         let a = std.os.args()
         if a.len() > 1 && a[0] == "--shots" {
-            return try { shots(a[1])? } catch { std.sys.IoError { .. } => 1 }
+            return try { shots(a[1], if a.len() > 2 { a[2] } else { "" })? } catch { std.sys.IoError { .. } => 1 }
         }
-        let s = State {}
+        let s = State.new(.App)
         let fixed = a.len() > 0 && a[0] == "--small"
         let ok = try {
-            buk.run(buk.Look { title: "Gallery", fixed }, mut s, { mut _s, mut _k, mut _w => () }, { mut _s, mut _k, mut _w, mut _c => () }, view, update)?
+            buk.run(buk.Look { title: "Gallery", fixed }, mut s, { mut s, mut k, mut _w => dress(mut s, mut k) }, { mut _s, mut _k, mut _w, mut _c => () }, view, update)?
         } catch { std.sys.IoError { .. } => false }
         if !ok { return 1 }
     }

@@ -9,6 +9,9 @@ pub struct Colours {
     most: u64 = 0
     disabled: bool = false
     on: buk.Ground = .Page
+    /// Tells assistive technology what a colour is for, when there is only one or all are for the same: "Colour of the
+    /// label". Empty: its place among the others.
+    swatch: str = ""
 }
 
 /// What the user did to the colours of a field.
@@ -212,7 +215,7 @@ pub fn colour_field<M: std.Clone + std.Storable>(k: buk.Kit<M>, mut v: ui.View<b
     }
     if d.open >= 0 && d.open < c.count && k.is_open(id) {
         let i = d.open.to_u64()
-        let what = buk.DyeNow { i, name: swatch_name(k.texts, i, f.colours.len()), has_remove: f.most != 1, can_remove: f.colours.len() > 1 }
+        let what = buk.DyeNow { i, name: f.swatch_name(k.texts, i), has_remove: f.most != 1, can_remove: f.colours.len() > 1 }
         k.hold(buk.Held { owner: id, inside: .Dye { d: move what } })
     }
     k.dye_put(id, move d)
@@ -221,7 +224,10 @@ pub fn colour_field<M: std.Clone + std.Storable>(k: buk.Kit<M>, mut v: ui.View<b
 /// What the editor shows.
 struct DyeNow { i: u64, name: str, has_remove: bool, can_remove: bool }
 
-priv fn swatch_name(t: buk.Texts, i: u64, count: u64) -> str { std.text.replace(std.text.replace(t.colour_name, "{n}", "${i + 1}"), "{count}", "$count") }
+priv fn Colours.swatch_name(f: buk.Colours, t: buk.Texts, i: u64) -> str {
+    if f.swatch != "" { return f.swatch.clone() }
+    std.text.replace(std.text.replace(t.colour_name, "{n}", "${i + 1}"), "{count}", "${f.colours.len()}")
+}
 
 /// Another number of colours, or another colour in the place of the open one.
 priv fn Dye.follow<M>(mut d: buk.Dye, k: buk.Kit<M>, id: ui.Id, f: buk.Colours, c: buk.Cells) {
@@ -290,7 +296,7 @@ priv fn swatch<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, id: ui.Id, f: buk.C
     // The thin inner line shows a dark colour on a dark ground.
     let style = v.style(ui.Style { bg: .Some(fill), radius: c.radius, border_w: 1.0, border: .Some(t.edge) })
     let g = v.open_stack("s$i", ui.Box { w: .Fixed { pt: c.w }, h: .Fixed { pt: c.h }, style })
-    v.describe_image("${swatch_name(k.texts, i.to_u64(), f.colours.len())}, ${colour_code(f.colours[i.to_u64()])}")
+    v.describe_image("${f.swatch_name(k.texts, i.to_u64())}, ${colour_code(f.colours[i.to_u64()])}")
     if k.is_open(id) && d.open == i { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: 3.0, y: c.h + 4.0, w: c.w - 6.0, h: 4.0 }, fill: t.ink, radius: 2.0 }) }
     if ringed { cell_ring(k, mut v, c.w, c.h, c.radius) }
     // Where the dragged colour lands. Higher than the swatches, or it would be lost beside a pale one.

@@ -1,0 +1,96 @@
+/// Everything to type, to read and to press, in every state it can be in without a pointer.
+namespace gallery
+
+const NOTE: str = "Low tide is at half past six.\n\n  - Bring the wide lens\n  - Meet at the old crane"
+const READ: str = "The harbour was built in three parts. The oldest wall still stands behind the crane, and at low tide its lowest steps can be seen from the pier.\n\nIn the evening the light comes from the side. Every rope and every ring on the wall has a shadow then, for about ten minutes."
+priv const LONG: str = "One\nTwo\nThree\nFour\nFive\nSix\nSeven\nEight\nNine\nTen\nEleven\nTwelve\nThirteen\nFourteen\nFifteen"
+
+priv fn own_box(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>, key: str, move b: buk.TextBox<Do>) {
+    b.text = s.text(key, b.text)
+    buk.text_box(k, mut v, key, b, { t => .Type { key: key.clone(), text: t.clone() } })
+}
+
+priv fn own_secret(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>, key: str, move x: buk.Secret<Do>) {
+    x.text = s.text(key, x.text)
+    buk.secret(k, mut v, key, x, { t => .Type { key: key.clone(), text: t.clone() } })
+}
+
+/// A key field that only shows.
+priv fn show_keys(k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>, key: str, move f: buk.KeyField<Do>) { buk.key_field(k, mut v, key, f, { _ => .None }) }
+
+fn texts_screen(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
+    buk.screen(k, mut v, "text", buk.Screen {}) { mut v =>
+        buk.head(k, mut v, buk.Head { page: true, title: "Text", sub: "What people type, read and press." }) { mut _v => () }
+        buk.page_body(k, mut v, "body", buk.Page {}) { mut v =>
+            buk.columns(k, mut v, "columns", { _w, mut v => texts_left(s, k, mut v) }, { _w, mut v => texts_right(s, k, mut v) })
+        }
+    }
+}
+
+priv fn texts_left(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
+    v.col("in", ui.Box { gap: 36.0 }) { mut v =>
+        section(k, mut v, "several", "Several lines") { mut v =>
+            own_box(s, k, mut v, "note", buk.TextBox { name: "Note", hint: "What to remember", text: NOTE })
+            own_box(s, k, mut v, "empty-note", buk.TextBox { name: "Empty note", hint: "What to remember" })
+            own_box(s, k, mut v, "long-note", buk.TextBox { name: "Long note", text: LONG })
+            own_box(s, k, mut v, "wrong-note", buk.TextBox { name: "Wrong note", text: "Name: {name", error: "A bracket is open. Close it with }." })
+            own_box(s, k, mut v, "off-note", buk.TextBox { name: "Note turned off", text: "Nothing can be typed here.", disabled: true })
+        }
+        section(k, mut v, "read", "Text to read and copy") { mut v => buk.read_text(k, mut v, "read", "About the harbour", READ) }
+    }
+}
+
+priv fn texts_right(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
+    v.col("in", ui.Box { gap: 36.0 }) { mut v =>
+        section(k, mut v, "secrets", "Secrets") { mut v =>
+            own_secret(s, k, mut v, "secret", buk.Secret { name: "Password", hint: "Password of the server", text: "blue-hour-42", accepted: .Some(.Say { what: "secret" }) })
+            own_secret(s, k, mut v, "empty-secret", buk.Secret { name: "Empty password", hint: "Password of the server" })
+            own_secret(s, k, mut v, "wrong-secret", buk.Secret { name: "Wrong password", text: "red-hills", error: "The server does not know this password." })
+            own_secret(s, k, mut v, "off-secret", buk.Secret { name: "Password turned off", text: "red-hills", disabled: true })
+        }
+        section(k, mut v, "keys", "Keys") { mut v =>
+            buk.key_field(k, mut v, "take", buk.KeyField {
+                name: "Take a picture", keys: s.keys.clone(), waiting: s.waiting, pressed: s.pressed.clone()
+                begin: .Some(.Waits { on: true }), end: .Some(.Waits { on: false }), clear: .Some(.NoKeys)
+            }, { h => .Some(.Hears { h }) })
+            show_keys(k, mut v, "waiting", buk.KeyField { name: "Waiting", keys: ["Ctrl"], waiting: true })
+            show_keys(k, mut v, "empty", buk.KeyField { name: "Empty" })
+            show_keys(k, mut v, "wrong", buk.KeyField { name: "Wrong keys", keys: ["Alt", "F4"], error: "These keys close the window. Choose others." })
+            show_keys(k, mut v, "off", buk.KeyField { name: "Keys turned off", keys: ["Ctrl", "P"], disabled: true })
+            v.row("caps", line_of(5.0)) { mut v =>
+                buk.soft(k, mut v, "hold", "Hold")
+                buk.key_cap(k, mut v, "shift", "Shift")
+                buk.soft(k, mut v, "press", "and press")
+                buk.key_cap(k, mut v, "r", "R")
+                buk.soft(k, mut v, "turn", "to turn it.")
+            }
+        }
+        buk.setting_group(k, mut v, "links", "Settings with a link") { mut v =>
+            buk.setting(k, mut v, "keep", buk.Setting { title: "Keep the originals", text: "They need more space.", link: .Some(("Show the folder", .Say { what: "link" })) }) { mut v =>
+                own_switch(s, k, mut v, "originals", "Keep the originals", "", true)
+            }
+            buk.setting(k, mut v, "print", buk.Setting {
+                title: "Print at the harbour", text: "Sends the pictures to the kiosk.", reason: "No printer was found.", link: .Some(("Look again", .Say { what: "again" })), disabled: true
+            }) { mut v => buk.switch(k, mut v, "switch", buk.Switch { name: "Print at the harbour", disabled: true }, { _ => .Nothing }) }
+            buk.setting(k, mut v, "dialog", buk.Setting { title: "In a dialog", text: "The same fields on another ground." }) { mut v =>
+                buk.button(k, mut v, "open", buk.Button { text: "Open", small: true }, .Notes { on: true, say: "" })
+            }
+        }
+    }
+}
+
+fn notes_dialog(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
+    let d: buk.Dialog<Do> = buk.Dialog {
+        title: "Add a note", text: "It stays with the picture.", wide: true, own_focus: true
+        main: .Some(("Add", .Notes { on: false, say: "accepted" })), cancel: .Some(("Cancel", .Notes { on: false, say: "cancelled" }))
+    }
+    buk.dialog(k, mut v, "notes", d) { mut v =>
+        v.col("in", ui.Box { gap: 12.0, pad: ui.Insets { left: 0.0, top: 18.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+            own_field(s, k, mut v, "dialog-title", buk.Field { name: "Title", tall: true, on: .Pop, text: "Harbour" })
+            own_box(s, k, mut v, "dialog-note", buk.TextBox { name: "Text", hint: "What to remember", on: .Pop })
+            k.start_here(v)
+            own_secret(s, k, mut v, "dialog-secret", buk.Secret { name: "Password", tall: true, on: .Pop, text: "red-hills" })
+            show_keys(k, mut v, "keys", buk.KeyField { name: "Keys", tall: true, on: .Pop, keys: ["Ctrl", "N"] })
+        }
+    }
+}

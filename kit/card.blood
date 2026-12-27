@@ -85,7 +85,7 @@ pub fn card_grid<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, g: buk.
 /// A small card: a picture and its name, one of a group with one chosen.
 pub struct Card {
     /// Drawn over the whole picture: give it the shape of that (`Tokens.card_width` by `card_height`).
-    picture: ui.ImageId = ui.ImageId.none()
+    picture: buk.Pic = .None
     text: str = ""
     /// Second-level words right of the name: "Not saved".
     note: str = ""
@@ -141,15 +141,15 @@ fn chosen_ring<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, w: f32, h: f32, rad
     })
 }
 
-/// A picture with round corners. Without one its place is `sheet`. The focus lies inside it, because the chosen one has
-/// its ring outside, and between two lines of the page, because the picture under it can have any colour.
-fn pic<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, p: ui.ImageId, w: f32, h: f32, radius: f32, lit: f32, focused: bool) {
+/// The picture of a card.
+fn pic<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, p: buk.Pic, w: f32, h: f32, radius: f32, lit: f32, focused: bool) {
     let t = k.t
     let box = ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style: v.style(ui.Style { bg: .Some(t.sheet), radius, clip_children: true }) }
+    let image = k.image_of(p, w, h, lit > 0.5)
     v.stack(key, box) { mut v =>
-        if !p.is_none() {
+        if !image.is_none() {
             let s = v.style(ui.Style { radius })
-            v.image_styled("image", ui.Size { w, h }, p, s)
+            v.image_styled("image", ui.Size { w, h }, image, s)
             v.decorative()
         }
         if lit > 0.0 {
@@ -157,19 +157,13 @@ fn pic<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, p: ui.ImageId, w:
             let s = v.style(ui.Style { bg: .Some(t.ink.with_alpha(lit * if t.dark { 0.045 } else { 0.12 })), radius })
             v.rect("lit", ui.Box { h: .Fill, style: s })
         }
-        if focused {
-            for i in 0u64..2 {
-                let by = 4.0 + i.to_f32()
-                let s = v.style(ui.Style { bg: .Some(ui.Color.clear()), radius: radius - by, border_w: if i == 0 { 4.0 } else { 2.0 }, border: .Some(if i == 0 { t.page } else { t.ink }) })
-                v.row_at("ring", i, ui.Box { h: .Fill, pad: ui.Insets.all(by) }) { mut v => v.rect("line", ui.Box { h: .Fill, style: s }) }
-            }
-        }
+        if focused { picture_ring(k, mut v, radius) }
     }
 }
 
 /// A large card: the picture opens it, the button uses it, and "..." holds the rest.
 pub struct LargeCard {
-    picture: ui.ImageId = ui.ImageId.none()
+    picture: buk.Pic = .None
     text: str = ""
     /// One line under the name, with an icon when it is a state.
     line: str = ""

@@ -1,0 +1,265 @@
+/// Every widget in every state it can be in without a pointer.
+namespace gallery
+
+fn line_of(gap: f32) -> ui.Box { ui.Box { w: .Hug, gap, align: .Center } }
+
+/// Widgets of one kind under their name.
+@inline
+fn section(k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>, key: str, title: str, body: |mut ui.View<buk.Msg<Do>>| -> ()) {
+    let g = v.open_col(key, ui.Box { gap: 14.0 })
+    buk.group_title(k, mut v, "title", title)
+    body(mut v)
+    v.end(move g)
+}
+
+fn rows() -> buk.Menu {
+    buk.Menu { rows: [
+        buk.Row { text: "Rename", icon: .Edit }
+        buk.Row { text: "Duplicate", icon: .Copy, keys: "Ctrl+D" }
+        buk.Row { text: "Export as a file", icon: .Upload, sub: "To share it or keep a copy" }
+        buk.Row { text: "Delete", icon: .Trash, gap: true, disabled: true }
+    ] }
+}
+
+fn types(png: bool) -> buk.Menu { buk.Menu { rows: [buk.Row { text: "PNG", checked: png }, buk.Row { text: "JPEG" }] } }
+
+/// A switch that keeps what it was turned to.
+fn own_switch(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>, key: str, name: str, text: str, first: bool) {
+    buk.switch(k, mut v, "switch", buk.Switch { name: name.clone(), text: text.clone(), checked: s.flag(key, first) }, { on => .Flip { key: key.clone(), on } })
+}
+
+/// A slider in a row that keeps its place; the number at its end stays what it was, as nothing hangs on it here.
+fn own_slider(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>, key: str, move x: buk.Slider, name_width: f32) {
+    x.value = s.amount(key, x.value)
+    buk.slider_row(k, mut v, key, x, name_width, { e => .Slide { key: key.clone(), to: e.value } })
+}
+
+/// A field that keeps what was typed.
+fn own_field(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>, key: str, move f: buk.Field<Do>) {
+    f.text = s.text(key, f.text)
+    buk.field(k, mut v, key, f, { t => .Type { key: key.clone(), text: t.clone() } })
+}
+
+priv fn buttons(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>, key: str, on: buk.Ground) {
+    v.col(key, ui.Box { gap: 12.0 }) { mut v =>
+        v.row("a", line_of(8.0)) { mut v =>
+            buk.button(k, mut v, "save", buk.Button { text: "Save changes", kind: .Main }, .Nothing)
+            buk.button(k, mut v, "adjust", buk.Button { text: "Adjust", icon: .Sliders, on }, .Nothing)
+            buk.button(k, mut v, "delete", buk.Button { icon: .Trash, tip: "Delete", on }, .Nothing)
+            buk.button(k, mut v, "discard", buk.Button { text: "Discard", kind: .Quiet, on }, .Nothing)
+            buk.button(k, mut v, "close", buk.Button { icon: .Close, tip: "Close", kind: .Quiet, on }, .Nothing)
+        }
+        v.row("b", line_of(8.0)) { mut v =>
+            buk.button(k, mut v, "use", buk.Button { text: "Use", kind: .Main, small: true }, .Nothing)
+            buk.button(k, mut v, "again", buk.Button { text: "Try again", small: true, on }, .Nothing)
+            buk.button(k, mut v, "more", buk.Button { icon: .Dots, tip: "More", small: true, on }, .Nothing)
+            buk.button(k, mut v, "save", buk.Button { text: "Save", kind: .Main, disabled: true }, .Nothing)
+            buk.button(k, mut v, "adjust", buk.Button { text: "Adjust", icon: .Sliders, disabled: true, on }, .Nothing)
+        }
+        v.row("c", line_of(8.0)) { mut v =>
+            buk.segments(k, mut v, "size", buk.Segments { name: "Size", current: s.choice("$key-size", 1), on },
+                [buk.Choice { text: "Small" }, buk.Choice { text: "Middle" }, buk.Choice { text: "Large" }],
+                { i => .Choose { key: "$key-size", i, say: "" } })
+            buk.segments(k, mut v, "way", buk.Segments { name: "Direction", low: true, current: s.choice("$key-way", 0), on },
+                [buk.Choice { text: "Right", icon: .Right }, buk.Choice { text: "Left", icon: .Left }],
+                { i => .Choose { key: "$key-way", i, say: "" } })
+        }
+        v.row("d", line_of(8.0)) { mut v =>
+            buk.chips(k, mut v, "show", buk.Chips { name: "Show", current: s.choice("$key-show", 0), on },
+                [buk.Choice { text: "All" }, buk.Choice { text: "Shared", mark: .LinkOut }, buk.Choice { text: "Gone", disabled: true }],
+                { i => .Choose { key: "$key-show", i, say: "" } })
+            v.spacer("space", .Fixed { pt: 12.0 }, .Fixed { pt: 1.0 })
+            let sets = [s.flag("$key-set0", true), s.flag("$key-set1", false)]
+            buk.toggle_chips(k, mut v, "overlays", buk.Chips { name: "Overlays", on }, [buk.Choice { text: "Grid" }, buk.Choice { text: "Names" }], sets,
+                { i => .Flip { key: "$key-set$i", on: !sets[i.to_u64()] } })
+        }
+    }
+}
+
+fn sheet_screen(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
+    buk.screen(k, mut v, "sheet", buk.Screen {}) { mut v =>
+        buk.head(k, mut v, buk.Head { page: true, title: "Widgets", sub: "Every widget in every state.", sub_icon: .Info, action: .Some(("Rename", .Asks { on: true, say: "" })) }) { mut _v => () }
+        buk.page_body(k, mut v, "body", buk.Page {}) { mut v =>
+            buk.columns(k, mut v, "columns", { _w, mut v => sheet_left(s, k, mut v) }, { _w, mut v => sheet_right(s, k, mut v) })
+        }
+    }
+}
+
+priv fn sheet_left(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
+    v.col("in", ui.Box { gap: 36.0 }) { mut v =>
+        section(k, mut v, "words", "Words") { mut v =>
+            v.col("in", ui.Box {}) { mut v =>
+                buk.h1(k, mut v, "h1", "Name of a page")
+                buk.h2(k, mut v, "h2", "Title of a dialog")
+                buk.group_title(k, mut v, "group", "Group of settings")
+                buk.h3(k, mut v, "h3", "Name of a card")
+                buk.body(k, mut v, "body", "Words say what happens.")
+                buk.soft(k, mut v, "soft", "Soft words say more about it.")
+                buk.label(k, mut v, "label", "A label is the smallest line.")
+                v.row("line", line_of(6.0)) { mut v =>
+                    buk.soft(k, mut v, "words", "A link stands in a line.")
+                    buk.link(k, mut v, "link", "Show the original", false, .Nothing)
+                }
+            }
+        }
+        section(k, mut v, "buttons", "Buttons and choices") { mut v =>
+            buttons(s, k, mut v, "page", .Page)
+            let sheet = v.style(ui.Style { bg: .Some(k.t.sheet), radius: buk.RADIUS_SHEET })
+            let pop = v.style(ui.Style { bg: .Some(k.t.pop), radius: buk.RADIUS_SHEET })
+            v.col("on-sheet", ui.Box { style: sheet, pad: ui.Insets.all(16.0) }) { mut v => buttons(s, k, mut v, "sheet", .Sheet) }
+            v.col("on-pop", ui.Box { style: pop, pad: ui.Insets.all(16.0) }) { mut v => buttons(s, k, mut v, "pop", .Pop) }
+        }
+        section(k, mut v, "cards", "Small cards") { mut v => small_cards(s, k, mut v) }
+        section(k, mut v, "large", "Large cards") { mut v => large_cards(s, k, mut v) }
+        section(k, mut v, "marks", "Marks, badges and rings") { mut v => marks(k, mut v) }
+        section(k, mut v, "bands", "Bands and messages") { mut v =>
+            buk.band(k, mut v, "loading", buk.Band { icon: .Clock, text: "Loading pictures" })
+            buk.band(k, mut v, "folder", buk.Band { icon: .Alert, text: "Can't reach the folder.", action: .Some(("Try again", .Nothing)), close: .Some(.Nothing) })
+            buk.band(k, mut v, "version", buk.Band { icon: .Download, text: "Version 2 is ready.", action: .Some(("Install", .Nothing)), main: true, other: .Some(("Later", .Nothing)) })
+            v.row("toasts", line_of(8.0)) { mut v =>
+                buk.message(k, mut v, "deleted", "Deleted Harbour", "Undo", false, .Nothing)
+                buk.message(k, mut v, "disk", "Can't write to the disk", "", true, .Nothing)
+            }
+        }
+    }
+}
+
+priv fn small_cards(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
+    let names: [str; 3] = ["Harbour", "A name that is too long for it", "Without one"]
+    let chosen = s.choice("card", 0)
+    v.row("row", ui.Box { w: .Hug, gap: buk.GAP_CARD }) { mut v =>
+        for i in 0u64..3 {
+            let made: Vec<buk.Mark> = if i == 1 { [buk.Mark { icon: .Mix, text: "Blend" }, buk.Mark { icon: .Brush, text: "Paint" }] } else { [] }
+            buk.card(k, mut v, buk.Cards { count: 3, current: chosen }, i, buk.Card {
+                text: names[i].clone(), note: if i == 0 { "Not saved" } else { "" }, made: move made, made_text: if i == 1 { "Blend and paint" } else { "" }
+                chosen: i.to_i64() == chosen, picture: if i < 2 { s.picture(i) } else { .None }
+            }, .Choose { key: "card", i: i.to_i64(), say: "" })
+        }
+    }
+}
+
+priv fn large_cards(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
+    let room = k.column_widths().0
+    v.row("row", ui.Box { gap: buk.GAP_LARGE }) { mut v =>
+        for i in 0u64..2 {
+            let made: Vec<buk.Mark> = if i == 0 { [buk.Mark { icon: .Mix, text: "Blend" }, buk.Mark { icon: .Brush, text: "Paint" }] }
+                else { [buk.Mark { icon: .Mix }, buk.Mark { icon: .Brush }, buk.Mark { icon: .Layers }, buk.Mark { icon: .Fill }] }
+            buk.large_card(k, mut v, buk.Cards { count: 2, columns: 2 }, i, buk.LargeCard {
+                text: if i == 0 { "Blue hour" } else { "Red hills" }, line: if i == 0 { "Changed yesterday" } else { "In use" }
+                line_icon: if i == 1 { .Check } else { .None }, badge: if i == 0 { "Kept" } else { "" }, made: move made
+                chosen: i == 1, action: "Use", action_disabled: i == 1, picture: s.picture(i + 2), width: (room - buk.GAP_LARGE) / 2.0
+            }, true, .Nothing, .Some(.Nothing), rows, { _ => .Nothing })
+        }
+    }
+}
+
+priv fn marks(k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
+    v.row("marks", line_of(18.0)) { mut v =>
+        buk.mark_row(mut v, "words", [buk.Mark { icon: .Mix, text: "Blend" }, buk.Mark { icon: .Brush, text: "Paint" }], false, k.t.soft)
+        buk.mark_row(mut v, "icons", [buk.Mark { icon: .Mix }, buk.Mark { icon: .Brush }, buk.Mark { icon: .Layers }], true, k.t.soft)
+        buk.badge(k, mut v, "kept", "Kept", .Bookmark)
+        buk.badge(k, mut v, "new", "New", .None)
+    }
+    v.row("rings", line_of(18.0)) { mut v =>
+        buk.tip_card(k, mut v, "tip", "What a tooltip shows")
+        let tone = v.style(ui.Style { bg: .Some(k.t.tone), radius: buk.RADIUS_CONTROL })
+        let soft = v.style(ui.Style { bg: .Some(k.t.soft), radius: buk.RADIUS_CARD })
+        v.stack("focus", ui.Box { w: .Fixed { pt: 96.0 }, h: .Fixed { pt: 40.0 }, style: tone }) { mut v => buk.focus_ring(k, mut v, 96.0, 40.0, buk.RADIUS_CONTROL) }
+        v.stack("picture", ui.Box { w: .Fixed { pt: 96.0 }, h: .Fixed { pt: 40.0 }, style: soft }) { mut v => buk.picture_ring(k, mut v, buk.RADIUS_CARD) }
+    }
+}
+
+priv fn sheet_right(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
+    v.col("in", ui.Box { gap: 36.0 }) { mut v =>
+        section(k, mut v, "progress", "Progress") { mut v =>
+            buk.progress(k, mut v, "exporting", buk.Progress { label: "Exporting 12 pictures", text: "5 of 12, about 2 minutes left", value: s.done })
+            buk.progress(k, mut v, "looking", buk.Progress { label: "Looking for pictures", unknown: true })
+            buk.progress(k, mut v, "waiting", buk.Progress { label: "Not begun", text: "0%" })
+            buk.progress(k, mut v, "done", buk.Progress { label: "Done", text: "12 of 12", value: 1.0 })
+            buk.progress(k, mut v, "bare", buk.Progress { value: 0.7 })
+        }
+        buk.setting_group(k, mut v, "settings", "Settings of a page") { mut v =>
+            buk.setting(k, mut v, "one", buk.Setting { title: "With a switch", text: "One line says what it does." }) { mut v =>
+                own_switch(s, k, mut v, "with", "With a switch", "", true)
+            }
+            buk.setting(k, mut v, "two", buk.Setting { title: "With two controls", text: "They stand 12 px apart." }) { mut v =>
+                buk.button(k, mut v, "open", buk.Button { text: "Open", small: true }, .Nothing)
+                buk.button(k, mut v, "reset", buk.Button { text: "Reset", small: true }, .Nothing)
+            }
+            buk.setting(k, mut v, "off", buk.Setting { title: "Turned off", text: "Its words are dim too.", disabled: true }) { mut v =>
+                buk.switch(k, mut v, "switch", buk.Switch { name: "Turned off", disabled: true }, { _ => .Nothing })
+            }
+        }
+        let beside = s.flag("beside", true)
+        buk.side_group(k, mut v, "beside", "Settings beside a stage", .Some((beside, .Flip { key: "beside", on: !beside }))) { mut v =>
+            own_slider(s, k, mut v, "amount", buk.Slider { name: "Amount", value: 0.4, said: "40%" }, 80.0)
+            buk.setting(k, mut v, "type", buk.Setting { title: "Type" }) { mut v =>
+                buk.menu_button(k, mut v, "menu", buk.Button { text: "PNG", kind: .Plain, small: true }, types(false), { _ => .Nothing })
+            }
+        }
+        section(k, mut v, "menus", "Menus and search") { mut v => sheet_menus(s, k, mut v) }
+        section(k, mut v, "fields", "Fields") { mut v => sheet_fields(s, k, mut v) }
+        section(k, mut v, "sliders", "Sliders and switches") { mut v =>
+            v.col("in", ui.Box {}) { mut v =>
+                own_slider(s, k, mut v, "speed", buk.Slider { name: "Speed", value: 0.4, said: "0.4x" }, 80.0)
+                own_slider(s, k, mut v, "warmth", buk.Slider { name: "Warmth", value: 0.35, both: true, said: "-15" }, 80.0)
+                own_slider(s, k, mut v, "scale", buk.Slider { name: "Scale", value: 0.6, said: "60%", disabled: true }, 80.0)
+                buk.slider(k, mut v, "alone", buk.Slider { name: "Alone", value: s.amount("alone", 1.0) }, { e => .Slide { key: "alone", to: e.value } })
+            }
+            v.row("switches", line_of(24.0)) { mut v =>
+                v.row("both", line_of(0.0)) { mut v => own_switch(s, k, mut v, "both", "", "Both ways", true) }
+                v.row("move", line_of(0.0)) { mut v => own_switch(s, k, mut v, "move", "", "Move", false) }
+                buk.switch(k, mut v, "off", buk.Switch { name: "Turned off", checked: true, disabled: true }, { _ => .Nothing })
+            }
+        }
+        section(k, mut v, "scrolls", "A list that scrolls") { mut v =>
+            let sheet = v.style(ui.Style { bg: .Some(k.t.sheet), radius: buk.RADIUS_SHEET })
+            v.col("rows", ui.Box { h: .Fixed { pt: 160.0 }, style: sheet }) { mut v =>
+                buk.scroll(k, mut v, "scroll", buk.Scroll { pad: ui.Insets.all(16.0) }) { mut v =>
+                    for i in 0u64..14 {
+                        v.row_ix(i, ui.Box { h: .Fixed { pt: 32.0 }, align: .Center }) { mut v => buk.soft(k, mut v, "row", "Row ${i + 1}") }
+                    }
+                }
+            }
+        }
+        section(k, mut v, "nothing", "Nothing here yet") { mut v =>
+            buk.empty(k, mut v, "empty", buk.Empty {
+                title: "No pictures yet", text: "Import one, and it shows up here."
+                main: .Some(("Import a file", .Nothing)), other: .Some(("Open the folder", .Nothing))
+            })
+        }
+        section(k, mut v, "icons", "Icons") { mut v => sheet_icons(k, mut v) }
+    }
+}
+
+priv fn sheet_menus(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
+    v.row("a", line_of(8.0)) { mut v =>
+        buk.menu_button(k, mut v, "harbour", buk.Button { text: "Harbour", icon: .Presets, kind: .Quiet, strong: true }, rows(), { _ => .Nothing })
+        buk.menu_button(k, mut v, "type", buk.Button { text: "Type" }, rows(), { _ => .Nothing })
+        buk.menu_button(k, mut v, "more", buk.Button { icon: .Dots, tip: "More" }, rows(), { _ => .Nothing })
+    }
+    v.row("b", line_of(8.0)) { mut v => buk.search(k, mut v, "search", buk.Search { text: s.text("sought", "") }, { t => .Type { key: "sought", text: t.clone() } }) }
+}
+
+priv fn sheet_fields(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
+    own_field(s, k, mut v, "field-name", buk.Field { name: "Name", text: "Harbour" })
+    own_field(s, k, mut v, "field-hint", buk.Field { name: "Name", hint: "Name of the picture" })
+    own_field(s, k, mut v, "field-tall", buk.Field { name: "Name", tall: true, text: "Harbour", error: "Another picture has this name." })
+    own_field(s, k, mut v, "field-off", buk.Field { name: "Name", text: "Harbour", disabled: true })
+    own_field(s, k, mut v, "field-key", buk.Field { name: "Key", hint: "Your key", help: "Create a key on the site", link: .Some(("Open the site", .Say { what: "site" })) })
+    own_field(s, k, mut v, "field-old", buk.Field { name: "Old key", text: "blue-hour-42", error: "The site does not know this key.", link: .Some(("Open the site", .Say { what: "site" })) })
+}
+
+priv fn sheet_icons(k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
+    let icons: [[buk.Icon; 11]; 4] = [
+        [.Sliders, .Gear, .Info, .Check, .CheckCircle, .Alert, .Help, .Download, .Close, .Brush, .None]
+        [.Select, .Fill, .Pipette, .Eraser, .Layers, .Mix, .Eye, .EyeOff, .Up, .Down, .None]
+        [.Left, .Right, .ChevronRight, .ChevronDown, .Plus, .Copy, .Edit, .Undo, .Trash, .Upload, .None]
+        [.Play, .Pause, .Presets, .Search, .LinkOut, .Bookmark, .Dots, .Clock, .Minimise, .Maximise, .Restore]
+    ]
+    for i in 0u64..4 {
+        v.row_at("line", i, line_of(16.0)) { mut v =>
+            for n in 0u64..11 { if !(icons[i][n] is .None) { buk.icon(mut v, "i$n", icons[i][n], 18.0, k.t.ink) } }
+        }
+    }
+}

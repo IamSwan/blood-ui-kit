@@ -167,20 +167,33 @@ fn toast_float<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>) {
     // Fades as in the design, whose opacities are of colour values.
     let card = v.style(ui.Style { overlay: true, blocks_input: false, bg: .Some(t.ink), radius: buk.RADIUS_FLOAT, opacity: if there >= 1.0 { 1.0 } else { t.dim(there) }, group_opacity: true })
     v.col("toast", ui.Box { h: .Fill, style: over, pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 } }) { mut v =>
-        v.row("card", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: 42.0 }, align: .Center, gap: 10.0, style: card, pad: ui.Insets { left: 16.0, top: 0.0, right: if action == "" { 16.0 } else { 8.0 }, bottom: 0.0 } }) { mut v =>
-            icon(mut v, "icon", if error { .Alert } else { .Check }, 16.0, t.on_ink, if error { .Mark } else { .Check })
-            words_cut(mut v, "text", text, .Strong, buk.TEXT_BODY, t.on_ink)
-            v.describe_live_polite()
-            if action != "" { toast_button(k, mut v, action, button_w) }
-        }
+        toast_card(k, mut v, "card", w, card, text, action, button_w, error, k.toast_open, .Kit(.ToastPressed))
     }
 }
 
-priv fn toast_button<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, text: str, w: f32) {
+priv fn toast_card<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, w: f32, card: ui.StyleId, text: str, action: str, button_w: f32, error: bool, on: bool, move msg: buk.Msg<M>) {
+    let ink = k.t.on_ink
+    let g = v.open_row(key, ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: 42.0 }, align: .Center, gap: 10.0, style: card, pad: ui.Insets { left: 16.0, top: 0.0, right: if action == "" { 16.0 } else { 8.0 }, bottom: 0.0 } })
+    icon(mut v, "icon", if error { .Alert } else { .Check }, 16.0, ink, if error { .Mark } else { .Check })
+    words_cut(mut v, "text", text, .Strong, buk.TEXT_BODY, ink)
+    v.describe_live_polite()
+    if action != "" { toast_button(k, mut v, action, button_w, on, move msg) }
+    v.end(move g)
+}
+
+/// A message that stands in a page, as those of `Kit.toast` do over it.
+pub fn message<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, text: str, action: str, error: bool, move msg: M) {
+    let button_w = if action == "" { 0.0 } else { std.f32.ceil(v.measure_text(action, buk.font(.Title, buk.TEXT_BODY))) + 18.0 }
+    let w = 42.0 + (if action == "" { 16.0 } else { 18.0 + button_w }) + std.f32.ceil(v.measure_text(text, buk.font(.Strong, buk.TEXT_BODY)))
+    let card = v.style(ui.Style { bg: .Some(k.t.ink), radius: buk.RADIUS_FLOAT })
+    toast_card(k, mut v, key, w, card, text, action, button_w, error, true, .App(move msg))
+}
+
+priv fn toast_button<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, text: str, w: f32, on: bool, move msg: buk.Msg<M>) {
     let id = v.scope_id().child("do")
-    let lit = v.hover_within(id) && k.toast_open
-    let ways = buk.Ways { enabled: k.toast_open, ring_offset: -2.0, ring_tint: .Some(k.t.on_ink) }
-    let g = control_open(k, mut v, "do", text, ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: 28.0 }, align: .Center, justify: .Center }, ways, .Kit(.ToastPressed))
+    let lit = v.hover_within(id) && on
+    let ways = buk.Ways { enabled: on, ring_offset: -2.0, ring_tint: .Some(k.t.on_ink) }
+    let g = control_open(k, mut v, "do", text, ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: 28.0 }, align: .Center, justify: .Center }, ways, move msg)
     if lit { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: 9.0, y: 22.0, w: w - 18.0, h: 1.0 }, fill: k.t.on_ink }) }
     words(mut v, "text", text, .Title, buk.TEXT_BODY, k.t.on_ink)
     v.end(move g)

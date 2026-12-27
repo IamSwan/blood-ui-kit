@@ -42,6 +42,19 @@ pub fn ring<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, id: ui.Id, radius: f32
     })
 }
 
+/// The ring by itself, for something the app draws and minds the focus of: `w` by `h` points large. Call it before the
+/// first child.
+pub fn focus_ring<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, w: f32, h: f32, radius: f32) {
+    let by = buk.FOCUS_OFFSET + buk.FOCUS_WIDTH
+    let _ = v.paint_rect(ui.PaintRect {
+        at: ui.Rect { x: -by, y: -by, w: w + 2.0 * by, h: h + 2.0 * by }
+        fill: ui.Color.clear()
+        radius: radius + by
+        border_w: buk.FOCUS_WIDTH
+        border_color: k.t.ink
+    })
+}
+
 /// A control: a row with what `body` declares in it, that sends `msg` for a click, Enter and Space.
 @inline
 pub fn control<M>(
