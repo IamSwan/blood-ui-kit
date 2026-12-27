@@ -15,9 +15,16 @@ if [ "$(uname -s)" = Darwin ]; then
     screencapture -x "$shots/1-home.png"
     out/window $app click 222 26; sleep 1
     screencapture -x "$shots/2-settings.png"
-    out/window $app click 510 212; sleep 1
-    screencapture -x "$shots/3-light.png"
-    pixel=$(out/window $app pixel "$shots/3-light.png" 20 400)
+    # "Dark", then "System" while the system goes dark and back: the window follows without any input.
+    red() { screencapture -x "$1"; set -- $(out/window $app pixel "$1" 20 400); echo "$1"; }
+    out/window $app click 568 212; sleep 1
+    red=$(red "$shots/3-dark.png"); echo "after \"Dark\": $red"; test "$red" -lt 60
+    out/window $app click 443 212; sleep 1
+    red=$(red "$shots/4-system.png"); echo "after \"System\": $red"; test "$red" -gt 200
+    defaults write -g AppleInterfaceStyle Dark; sleep 3
+    red=$(red "$shots/5-system-dark.png"); echo "the system is dark: $red"; test "$red" -lt 60
+    defaults delete -g AppleInterfaceStyle; sleep 3
+    pixel=$(red "$shots/6-system-light.png")
     out/window $app close
 else
     id=$(xdotool search --onlyvisible --name 'My app' | head -n 1)
@@ -30,7 +37,7 @@ else
     pixel=$(import -window "$id" png:- | convert png:- -format '%[fx:int(255*p{20,400}.r)] %[fx:int(255*p{20,400}.g)] %[fx:int(255*p{20,400}.b)]' info:)
     wmctrl -i -c "$id"
 fi
-echo "the ground after \"Light\": $pixel"
+echo "the ground, light at the end: $pixel"
 test "${pixel%% *}" -gt 200
 sleep 2
 if kill -0 $app 2>/dev/null; then echo "it did not close"; exit 1; fi

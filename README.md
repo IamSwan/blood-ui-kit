@@ -18,7 +18,7 @@ pixel, the same keys, the same installer. `docs/DESIGN.md` ends with what differ
 | [docs/INSTALLER.md](docs/INSTALLER.md) | A setup for an app of your own. |
 
 Blood is young: 0.0.24 calls itself pre-alpha, and Windows on x86-64 experimental. The kit is made and tried with exactly
-that version on Windows 11.
+that version on Windows 11. [macOS and Linux](#macos-and-linux) come second.
 
 ## What you need
 
@@ -132,11 +132,27 @@ out\gallery.exe --shots out\shots       # a picture of every screen
 `buk.Studio` is the window without a screen these tests use. An app can test its own screens with it; docs/ARCHITECTURE.md
 shows how.
 
-## Windows only
+## macOS and Linux
 
-The window frame of its own, the theme of the system while the app runs, and all of `buk.desktop` and `installer`. Elsewhere
-`buk.desktop.supported()` is false and its calls fail with an error. No other system has been tried.
+Windows is what the kit is made for. The widgets, the screens and the template also run on macOS (Apple silicon) and on Linux
+(x86-64). After every change the workflow builds them there, runs the tests, draws every screen, then opens the template and
+uses it with the pointer. The pictures are those of Windows but for the smoothing of letters.
 
+| | Windows | macOS | Linux |
+|---|---|---|---|
+| Widgets, screens, keys, fonts | yes | yes | yes |
+| Frame of the window | drawn by the kit | the one of the system | the one of the system |
+| Theme and reduced motion of the system | followed while the app runs | followed while the app runs | no: dark until the app says otherwise |
+| Screen readers | tried | not tried | no: Blood has no support |
+| `buk.desktop`: tray, start with the system, one instance | yes | no | no |
+| `installer` | yes | no | no |
+
+In the last two rows native-ui-kit is for Windows only too. There `buk.desktop.supported()` is false and its calls fail with an
+error; the template then does without them.
+
+`sh tools/unix.sh` fetches Blood if it is missing, then checks, tests and builds. Linux needs what
+[Blood asks for](https://github.com/anomalyco/blood/blob/v0.0.24/pkg/ui/README.md), above all `wgpu-native` v29; the
+workflow shows each step. It was tried under X11, not under Wayland.
 Known limit: the menu Windows opens for the window (right click on the bar) and the tray menu stay light, also in dark mode.
 
 ## Licences
