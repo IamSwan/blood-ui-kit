@@ -10,7 +10,7 @@ const GW_HWNDNEXT: u32 = 2
 /// has none. The request is posted, so a window that hangs can not block the caller. Windows may refuse the change of
 /// focus; the button in the taskbar then flashes.
 pub fn focus_process_window(pid: u32) needs { Sys } {
-    if !supported() { return }
+    if std.os.target_os() != 2 { return }
     let found = app_window(pid)
     if found == 0 { return }
     if Sys.iconic(found) != 0 { let _ = Sys.show_later(found, SW_RESTORE) }
@@ -19,7 +19,7 @@ pub fn focus_process_window(pid: u32) needs { Sys } {
 
 /// Raises the window of this app, as after a click on its tray icon.
 pub fn focus_own_window() needs { Sys } {
-    if supported() { focus_process_window(Sys.process()) }
+    if std.os.target_os() == 2 { focus_process_window(Sys.process()) }
 }
 
 /// "Visible" alone is not enough: a console and helper windows count as visible and show nothing. They are tool windows.
@@ -37,9 +37,9 @@ fn app_window(pid: u32) -> u64 needs { Sys } {
 /// Lets any process bring its window forward. A second launch calls this before it asks the running one to show itself:
 /// the launch gave it that right, and the other one needs it. `acquire_with_signal` already does this.
 pub fn allow_any_foreground() needs { Sys } {
-    if supported() { let _ = Sys.allow_front(0xFFFF_FFFF) }
+    if std.os.target_os() == 2 { let _ = Sys.allow_front(0xFFFF_FFFF) }
 }
 /// Wakes the loop of the window, so that `turn` of `buk.run` comes now. Any thread may call it.
 pub fn wake() needs { Sys } {
-    if supported() { Sys.wake_ui() }
+    if std.os.target_os() == 2 { Sys.wake_ui() }
 }

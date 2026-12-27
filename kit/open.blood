@@ -39,7 +39,7 @@ pub fn run<S, M: std.Clone + std.Storable + std.Portable>(
     let files = buk.font_files()?
     let (width, height) = if look.fixed { (SMALL_WIDTH, SMALL_HEIGHT) } else { (look.width, look.height) }
     let (min_w_pt, min_h_pt) = if look.fixed { (SMALL_WIDTH, SMALL_HEIGHT) } else { (look.min_width, look.min_height) }
-    let (sys_dark, still) = if windows { frame_looks() } else { (true, false) }
+    let (sys_dark, still) = system_looks()
     let dark = look.dark ?? sys_dark
     let theme: ui.tokens.Theme = if dark { .Dark } else { .Light }
     let sh = ui.Window.open(width, height, look.title, theme, .Standard { unified_toolbar: windows, start_hidden: true, min_w_pt, min_h_pt })

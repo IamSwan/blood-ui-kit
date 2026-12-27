@@ -137,7 +137,10 @@ fn frame_proc(hwnd: u64, msg: u32, wp: u64, lp: i64, _id: u64, data: u64) -> i64
     at
 }
 
+// Each of these asks for Windows in its own body: that is how Blood leaves the rest out of a program for another system.
+
 fn frame_start(sh: ui.Window, fixed: bool) needs { buk.Frame } {
+    if std.os.target_os() != 2 { return }
     let h = Frame.hwnd(sh.host_handle())
     if h == 0 {
         // Never so for a window on show: this only keeps the function in the program.
@@ -156,6 +159,7 @@ fn frame_start(sh: ui.Window, fixed: bool) needs { buk.Frame } {
 
 /// Tells the system where the bar is not to be dragged: at its controls. These are all that Tab could reach there.
 fn frame_holes<M>(sh: ui.Window, w: ui.Scene<M>, mut last: Vec<f32>) needs { buk.Frame } {
+    if std.os.target_os() != 2 { return }
     let h = Frame.hwnd(sh.host_handle())
     if h == 0 { return }
     let holes = Vec.new<f32>()
@@ -175,8 +179,14 @@ fn frame_holes<M>(sh: ui.Window, w: ui.Scene<M>, mut last: Vec<f32>) needs { buk
     last = move holes
 }
 
-/// Whether the system wants dark windows and no animation.
-fn frame_looks() -> (bool, bool) needs { buk.Frame } {
+/// Whether the system wants dark windows and no animation. Linux has no one place to ask, so it is dark there.
+fn system_looks() -> (bool, bool) needs { buk.Frame, buk.Host } {
+    if std.os.target_os() == 2 { return frame_looks() }
+    let looks = Host.looks()
+    (looks & LIGHT == 0, looks & REDUCE_MOTION != 0)
+}
+
+priv fn frame_looks() -> (bool, bool) needs { buk.Frame } {
     let words = [0u32; 1]
     let _ = Frame.appearance(mut words, 1)
     (words[0] & LIGHT == 0, words[0] & REDUCE_MOTION != 0)
@@ -186,15 +196,20 @@ fn frame_looks() -> (bool, bool) needs { buk.Frame } {
 @derive(Copy, Eq)
 pub enum Pane { Minimise, Toggle, Close }
 
-fn frame_zoomed(sh: ui.Window) -> bool needs { buk.Frame } { Frame.zoomed(Frame.hwnd(sh.host_handle())) != 0 }
+fn frame_zoomed(sh: ui.Window) -> bool needs { buk.Frame } {
+    if std.os.target_os() != 2 { return false }
+    Frame.zoomed(Frame.hwnd(sh.host_handle())) != 0
+}
 
 /// Whether any of the window can be seen: not minimised, not hidden.
 fn frame_shown(sh: ui.Window) -> bool needs { buk.Frame } {
+    if std.os.target_os() != 2 { return true }
     let h = Frame.hwnd(sh.host_handle())
     Frame.iconic(h) == 0 && Frame.visible(h) != 0
 }
 
 fn frame_do(sh: ui.Window, what: buk.Pane) needs { buk.Frame } {
+    if std.os.target_os() != 2 { return }
     let h = Frame.hwnd(sh.host_handle())
     if h == 0 { return }
     match what {

@@ -32,6 +32,7 @@ pub fn Autostart.new(name: str, exe: str, args: [str]) -> Autostart fails { Erro
 
 /// Whether the entry is there and was not turned off in Task Manager.
 pub fn Autostart.is_enabled(a: Autostart) -> bool needs { Sys } fails { Error } {
+    if std.os.target_os() != 2 { fail other("autostart") }
     if read(RUN, a.name)? is .None { return false }
     match read(APPROVED, a.name)? {
         .None => true
@@ -46,6 +47,7 @@ pub fn Autostart.is_enabled(a: Autostart) -> bool needs { Sys } fails { Error } 
 
 /// Writes or removes the entry. Both forget what Task Manager said about it.
 pub fn Autostart.set_enabled(a: Autostart, on: bool) needs { Sys } fails { Error } {
+    if std.os.target_os() != 2 { fail other("autostart") }
     remove(APPROVED, a.name)?
     if on { write(RUN, a.name, REG_SZ, bytes_of(wide(a.command)[0..])[0..])? } else { remove(RUN, a.name)? }
 }
@@ -60,7 +62,7 @@ pub fn Autostart.refresh(a: Autostart) -> bool needs { Sys } fails { Error } {
 
 /// Where the running program is.
 pub fn current_exe() -> str needs { Sys } fails { Error } {
-    refuse("the path of the program")?
+    if std.os.target_os() != 2 { fail other("the path of the program") }
     let path = Vec.filled(32768, 0u16)
     let n = Sys.module_file(0, mut path[0..], 32768)
     if n == 0 { fail Error { what: "the path of the program", code: Sys.last_error() } }

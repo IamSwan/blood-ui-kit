@@ -131,7 +131,7 @@ fn tray_proc(hwnd: u64, msg: u32, wp: u64, lp: i64, _id: u64, data: u64) -> i64 
 
 /// Shows the icon. Without a taskbar yet (at login) this succeeds, and the icon appears when there is one.
 pub fn Tray.open(move icon: IconImage, move model: TrayModel) -> Tray needs { Sys, std.sys.Threads } fails { Error } {
-    refuse("a tray icon")?
+    if std.os.target_os() != 2 { fail other("a tray icon") }
     let state = std.sync.Shared.new_mutex<State>(State { model: move model, image: .Some(move icon) })
     state.with_mutex { mut s => fit(mut s) }
     let ready = Sys.event(0, 1, 0, .None)
@@ -160,6 +160,7 @@ pub fn Tray.open(move icon: IconImage, move model: TrayModel) -> Tray needs { Sy
 
 /// Replaces the model. One equal to the current one does nothing.
 pub fn Tray.set(t: Tray, move model: TrayModel) needs { Sys } {
+    if std.os.target_os() != 2 { return }
     let changed = t.state.with_mutex { mut s =>
         if s.model.tooltip == model.tooltip && s.model.menu == model.menu { false } else {
             s.model = model.clone()
@@ -195,14 +196,15 @@ pub fn Tray.close(move t: Tray) needs { Sys } {
         s.quit = true
         s.hwnd
     } }
-    if hwnd != 0 { let _ = Sys.post(hwnd, WM_QUIT_ASKED, 0, 0) }
+    if std.os.target_os() == 2 { if hwnd != 0 { let _ = Sys.post(hwnd, WM_QUIT_ASKED, 0, 0) } }
     std.sys.Thread.join(move thread)
     let menu = state.with_mutex { mut s => s.menu }
-    if menu != 0 { let _ = Sys.drop_menu(menu) }
+    if std.os.target_os() == 2 { if menu != 0 { let _ = Sys.drop_menu(menu) } }
     std.sync.Shared.release_mutex(move state)
 }
 
 priv fn Tray.wake(t: Tray) needs { Sys } {
+    if std.os.target_os() != 2 { return }
     let hwnd = t.state.with_mutex { mut s => s.hwnd }
     if hwnd != 0 { let _ = Sys.post(hwnd, 0, 0, 0) }
 }

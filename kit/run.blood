@@ -252,7 +252,7 @@ pub fn Kit.run<S, M: std.Clone + std.Storable>(
     turn: |mut S, mut buk.Kit<M>, mut ui.Window, mut ui.Cmds<buk.Msg<M>>| -> () from { turn },
     draw: |S, buk.Kit<M>, mut ui.View<buk.Msg<M>>| -> () from { draw },
     update: |mut S, mut buk.Kit<M>, move M, mut ui.Cmds<buk.Msg<M>>| -> () from { update },
-) needs { ui.WindowHost, buk.Frame } {
+) needs { ui.WindowHost, buk.Host, buk.Frame } {
     let none = ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 }
     let events = [none; 32]
     let wait: u64 = 0
@@ -646,7 +646,7 @@ priv fn tip<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>) {
 }
 
 /// The size and the looks of the window, and what its buttons asked for.
-priv fn Kit.mind_window<M>(mut k: buk.Kit<M>, mut sh: ui.Window, mut w: ui.Scene<buk.Msg<M>>) needs { ui.WindowHost, buk.Frame } {
+priv fn Kit.mind_window<M>(mut k: buk.Kit<M>, mut sh: ui.Window, mut w: ui.Scene<buk.Msg<M>>) needs { ui.WindowHost, buk.Host, buk.Frame } {
     if k.pane is .Some(what) {
         k.pane = .None
         if k.framed { frame_do(sh, what) }
@@ -662,14 +662,14 @@ priv fn Kit.mind_window<M>(mut k: buk.Kit<M>, mut sh: ui.Window, mut w: ui.Scene
             k.maximised = max
             w.invalidate()
         }
-        if w.now_ns >= k.looked + 1000000000 {
-            k.looked = w.now_ns
-            let (dark, still) = frame_looks()
-            if k.follows && dark != k.t.dark { k.set_dark(mut sh, mut w, dark) }
-            if still != k.t.still {
-                k.t = buk.Tokens.new(k.t.dark, still, k.size.w, k.size.h)
-                w.invalidate()
-            }
+    }
+    if w.now_ns >= k.looked + 1000000000 {
+        k.looked = w.now_ns
+        let (dark, still) = system_looks()
+        if k.follows && dark != k.t.dark { k.set_dark(mut sh, mut w, dark) }
+        if still != k.t.still {
+            k.t = buk.Tokens.new(k.t.dark, still, k.size.w, k.size.h)
+            w.invalidate()
         }
     }
     w.prefer(if k.t.still { .Reduced } else { .Full })

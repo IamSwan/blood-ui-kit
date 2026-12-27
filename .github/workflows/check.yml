@@ -28,3 +28,32 @@ jobs:
       - run: blood test installer --timeout 240
       - run: blood build gallery.main -o out\gallery.exe
       - run: blood build app.main -o out\app.exe
+
+  unix:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: What Blood needs for windows on Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang-19 lld-19 libwayland-dev libfreetype-dev libharfbuzz-dev libfontconfig-dev libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libxcb-randr0-dev mesa-vulkan-drivers xvfb x11-utils imagemagick
+          curl -fsSL -o /tmp/wgpu.zip https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.1.1/wgpu-linux-x86_64-release.zip
+          sudo unzip -q -o /tmp/wgpu.zip -d /usr/local
+          sudo ldconfig
+          echo BLOOD_CC=clang-19 >> $GITHUB_ENV
+      - run: sh tools/unix.sh
+      - run: mkdir -p out/shots && ./out/gallery --shots out/shots
+      - name: The template on a screen
+        if: runner.os == 'Linux'
+        run: |
+          xvfb-run -a -s '-screen 0 1280x900x24' sh -c './out/app & P=$!; sleep 6; xwininfo -root -tree; import -window root out/shots/screen.png; kill $P'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots-${{ matrix.os }}
+          path: out/shots

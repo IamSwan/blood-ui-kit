@@ -82,6 +82,10 @@ pub shareable extern service Sys {
 /// Whether this system has what the package does.
 pub fn supported() -> bool { std.os.target_os() == 2 }
 
+/// Whoever calls this asks for Windows in its own body first: that is how Blood leaves the rest out of a program for
+/// another system.
+fn other(what: str) -> Error { Error { what: "${what}: not on this system" } }
+
 fn refuse(what: str) fails { Error } {
     if !supported() { fail Error { what: "${what}: not on this system" } }
 }

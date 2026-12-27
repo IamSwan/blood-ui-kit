@@ -4,6 +4,7 @@ namespace buk
 /// What the kit needs of the system and of its own C: an app provides it next to `ui.WindowHost`.
 pub extern service Host {
     priv fn font(i: u32, mut out: [u8]) -> u64 = "buk_font"
+    fn looks() -> u32 = "buk_looks"
 }
 
 /// One of the fonts of the kit.
@@ -60,6 +61,9 @@ priv fn mix(h: u64, bytes: [u8]) -> u64 {
 /// Where the fonts are written: a folder of the user, never one that needs rights.
 priv fn font_root() -> str needs { std.sys.Env } {
     if std.sys.Env.var_non_empty("LOCALAPPDATA") is .Some(dir) { return "$dir\\blood-ui-kit\\fonts" }
+    if std.os.target_os() == 1 {
+        if std.sys.Env.var_non_empty("HOME") is .Some(dir) { return "$dir/Library/Caches/blood-ui-kit/fonts" }
+    }
     if std.sys.Env.var_non_empty("XDG_CACHE_HOME") is .Some(dir) { return "$dir/blood-ui-kit/fonts" }
     if std.sys.Env.var_non_empty("HOME") is .Some(dir) { return "$dir/.cache/blood-ui-kit/fonts" }
     "fonts"
