@@ -85,16 +85,16 @@ fn shares<M>(mut v: ui.View<buk.Msg<M>>, key: str, share: f32, height: f32, pad:
 
 /// A line of settings: its name, a slider, the value as words (`said`).
 pub fn slider_row<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, s: buk.Slider, name_width: f32, edited: |buk.Slid| -> M) {
-    let dim = v.style(ui.Style { color: .Some(k.t.ink), font: buk.font(.Strong, buk.TEXT_BODY), opacity: if s.disabled { 0.45 } else { 1.0 } })
+    let dim = v.style(ui.Style { color: .Some(k.t.ink), font: buk.font(.Strong, buk.TEXT_BODY), opacity: if s.disabled { k.t.dim(0.45) } else { 1.0 } })
     let g = v.open_row(key, ui.Box { h: .Fixed { pt: 36.0 }, gap: 14.0, align: .Center })
     v.text_box("name", s.name, .Fixed { pt: name_width }, .Fixed { pt: line(buk.TEXT_BODY) }, dim)
     v.decorative()
     slider(k, mut v, "slider", s, edited)
-    let wide = v.measure_text(s.said, buk.font(.Strong, buk.TEXT_BODY))
-    v.row("value", ui.Box { w: .Fixed { pt: 44.0 }, justify: .End }) { mut v =>
-        v.text_box("text", s.said, .Fixed { pt: std.num.min(44.0, std.f32.ceil(wide) + 1.0) }, .Fixed { pt: line(buk.TEXT_BODY) }, dim)
-        v.decorative()
-    }
+    let end = buk.font(.Strong, buk.TEXT_BODY)
+    end.align = .Right
+    let value = v.style(ui.Style { color: .Some(k.t.ink), font: end, opacity: if s.disabled { k.t.dim(0.45) } else { 1.0 } })
+    v.text_box("value", s.said, .Fixed { pt: 44.0 }, .Fixed { pt: line(buk.TEXT_BODY) }, value)
+    v.decorative()
     v.end(move g)
 }
 

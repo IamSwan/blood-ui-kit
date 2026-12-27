@@ -4,7 +4,9 @@ namespace buk
 /// Text on one line, as wide as it is.
 pub fn words<M>(mut v: ui.View<buk.Msg<M>>, key: str, text: str, cut: buk.Cut, size: f32, color: ui.Color) {
     let s = v.style(ui.Style { color: .Some(color), font: buk.font(cut, size) })
-    v.text_box(key, text, .Hug, .Hug, s)
+    // Whole points, as the text beside it then stands where the grid has it.
+    let wide = std.f32.ceil(v.measure_text(text, buk.font(cut, size)))
+    v.text_box(key, text, .Fixed { pt: wide }, .Fixed { pt: line(size) }, s)
 }
 
 /// Text on one line that takes the width it gets and is cut with dots.
@@ -17,6 +19,19 @@ pub fn words_cut<M>(mut v: ui.View<buk.Msg<M>>, key: str, text: str, cut: buk.Cu
 pub fn words_wrap<M>(mut v: ui.View<buk.Msg<M>>, key: str, text: str, cut: buk.Cut, size: f32, color: ui.Color) {
     let s = v.style(ui.Style { color: .Some(color), font: buk.font(cut, size) })
     v.text_box(key, text, .Fill, .Hug, s)
+}
+
+/// Text on as many lines as it needs in `width`, which each line has its whole height in.
+fn lines<M>(mut v: ui.View<buk.Msg<M>>, key: str, text: str, cut: buk.Cut, size: f32, color: ui.Color, width: f32, align: ui.TextAlign = .Left) {
+    let font = buk.font(cut, size)
+    font.align = align
+    let s = v.style(ui.Style { color: .Some(color), font })
+    let all = lay(mut v, text, buk.font(cut, size), width, true)
+    v.col(key, ui.Box { w: .Fixed { pt: width } }) { mut v =>
+        for i in 0..all.len() {
+            v.text_box("l$i", std.text.trim_end(text[all[i].from..all[i].to]), .Fill, .Fixed { pt: line(size) }, s)
+        }
+    }
 }
 
 /// How high a line of text is.

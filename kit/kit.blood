@@ -5,6 +5,8 @@ namespace buk
 @derive(Copy)
 pub enum Msg<M> {
     App(M)
+    /// The same, and what is open closes.
+    Pick(M)
     Kit(buk.Event)
 }
 
@@ -16,8 +18,18 @@ pub enum Event {
     Tab { back: bool }
     /// The focus goes to this control, by a key.
     Focus { id: ui.Id }
+    /// A menu or popover opens at its control; a second time it closes.
+    Open { id: ui.Id }
+    /// The menu of a control opens under the pointer, or at the whole control for the keys.
+    Context { id: ui.Id, x: f32, y: f32 }
+    MenuKey { id: ui.Id }
+    Shut
+    /// The focus goes to a card of a group.
+    Card { row: ui.Id, i: i64 }
     /// A button of the window.
     Pane { what: buk.Pane }
+    /// The button of the message at the bottom.
+    ToastPressed
     /// A text has taken an input.
     Typed
     /// The eye of a secret.
@@ -33,6 +45,8 @@ struct Note {
     skip: bool = false
     /// The row it is one of: Tab comes back to the item that had the focus last.
     row: ui.Id = ui.NO_KEY
+    /// The place it has among the cards of `row`, or -1.
+    place: i64 = -1
 }
 
 /// A tooltip on show.
@@ -63,6 +77,9 @@ pub linear struct Kit<M> {
     notes: std.sync.Mutex<Map<ui.Id, buk.Note>>
     /// The item of each row that had the focus last.
     stops: Map<ui.Id, ui.Id>
+    /// The card of each group that had the focus last, and the one the focus shall go to.
+    places: Map<ui.Id, i64>
+    called: Option<(ui.Id, i64, u8)> = .None
     /// Something on show moves by the clock: a frame follows a frame.
     moves: std.sync.Mutex<bool>
     /// The window: is it maximised, of one size, and does the kit draw its frame.
@@ -79,8 +96,22 @@ pub linear struct Kit<M> {
     pub texts: buk.Texts = buk.Texts {}
     /// Where the bar has its controls, as the system was told.
     holes: Vec<f32> = []
-    /// Nothing yet of this type: the messages of an open menu.
-    held: std.sync.Mutex<Option<M>>
+    /// What is open, what `draw` says is in it, its first control, and the row under the pointer or the focus.
+    open: Option<buk.Open> = .None
+    held: std.sync.Mutex<Option<buk.Held<M>>>
+    first: std.sync.Mutex<ui.Id>
+    row_now: std.sync.Mutex<i64>
+    row: i64 = -1
+    /// The dialogs on show, the newest last, and those `draw` has told of since.
+    dialogs: Vec<buk.Asked> = []
+    asked_now: std.sync.Mutex<Vec<buk.Asked>>
+    toasts: buk.Toasts<M>
+    toast_open: bool = false
+    /// Where a message stands when not at the bottom in the middle: above what the app has there, and beside a sidebar.
+    pub toast_bottom: Option<f32> = .None
+    pub toast_right: f32 = 0.0
+    /// The page has a dock.
+    docked: std.sync.Mutex<bool>
     /// The texts to type in: cursor, selection, what can be undone.
     typed: std.sync.Mutex<Map<ui.Id, buk.Typed>>
     /// What goes to the clipboard, and whether a text wants what is there.
@@ -96,8 +127,8 @@ pub linear struct Kit<M> {
     /// Where on the thumb of a bar the pointer holds it.
     grab: f32 = 0.0
     ime: ui.ImeCursor = ui.ImeCursor.inactive()
-    /// How big controls were in the last frame, for those that ask.
-    sizes: std.sync.Mutex<Map<ui.Id, ui.Size>>
+    /// Where controls were in the last frame, for those that ask, and whether only the size matters.
+    sizes: std.sync.Mutex<Map<ui.Id, (ui.Rect, bool)>>
 }
 
 /// The state of a window of `width` by `height` points before its first frame.
@@ -107,22 +138,32 @@ pub fn Kit.new<M: std.Portable>(dark: bool, still: bool, width: f32, height: f32
         size: ui.Size { w: width, h: height }
         notes: std.sync.Mutex.new(Map.new<ui.Id, buk.Note>())
         stops: Map.new<ui.Id, ui.Id>()
+        places: Map.new<ui.Id, i64>()
         moves: std.sync.Mutex.new(false)
-        held: std.sync.Mutex.new(Option<M>.None)
+        held: std.sync.Mutex.new(Option<buk.Held<M>>.None)
+        first: std.sync.Mutex.new(ui.NO_KEY)
+        row_now: std.sync.Mutex.new(-1i64)
+        asked_now: std.sync.Mutex.new(Vec.new<buk.Asked>())
+        toasts: buk.Toasts<M> {}
+        docked: std.sync.Mutex.new(false)
         typed: std.sync.Mutex.new(Map.new<ui.Id, buk.Typed>())
         clip: std.sync.Mutex.new(Option<str>.None)
         paste: std.sync.Mutex.new(false)
         at_caret: std.sync.Mutex.new(Option<(ui.Id, ui.Rect)>.None)
         areas: std.sync.Mutex.new(Map.new<ui.Id, buk.Area>())
-        sizes: std.sync.Mutex.new(Map.new<ui.Id, ui.Size>())
+        sizes: std.sync.Mutex.new(Map.new<ui.Id, (ui.Rect, bool)>())
     }
 }
 
 pub fn Kit.close<M>(move k: buk.Kit<M>) {
-    let buk.Kit { notes, moves, held, typed, clip, paste, at_caret, sizes, areas, .. } = move k
+    let buk.Kit { notes, moves, held, typed, clip, paste, at_caret, sizes, areas, first, row_now, asked_now, docked, .. } = move k
     let _ = std.sync.Mutex.into_inner(move notes)
     let _ = std.sync.Mutex.into_inner(move held)
     let _ = std.sync.Mutex.into_inner(move moves)
+    let _ = std.sync.Mutex.into_inner(move asked_now)
+    let _ = std.sync.Mutex.into_inner(move docked)
+    let _ = std.sync.Mutex.into_inner(move first)
+    let _ = std.sync.Mutex.into_inner(move row_now)
     let _ = std.sync.Mutex.into_inner(move typed)
     let _ = std.sync.Mutex.into_inner(move clip)
     let _ = std.sync.Mutex.into_inner(move paste)
@@ -136,20 +177,29 @@ pub fn Kit.close<M>(move k: buk.Kit<M>) {
 pub fn Kit.ringed<M>(k: buk.Kit<M>, id: ui.Id) -> bool { k.by_key && k.focus == id }
 
 /// Remembers what `draw` says about a control. A frame may be drawn in parts, so nothing is forgotten here.
-fn Kit.note<M>(k: buk.Kit<M>, id: ui.Id, tip: str, skip: bool, row: ui.Id = ui.NO_KEY) {
+fn Kit.note<M>(k: buk.Kit<M>, id: ui.Id, tip: str, skip: bool, row: ui.Id = ui.NO_KEY, place: i64 = -1) {
     k.notes.with { mut m =>
         if m.get_view(id) is .Some(n) {
-            if n.skip == skip && n.tip == tip && n.row == row { return }
+            if n.skip == skip && n.tip == tip && n.row == row && n.place == place { return }
         } else if !skip && tip == "" && row.is_none() { return }
-        let _ = m.insert(id, buk.Note { tip: tip.clone(), skip, row })
+        let _ = m.insert(id, buk.Note { tip: tip.clone(), skip, row, place })
+        if place >= 0 { let _ = m.insert(row.child("#$place"), buk.Note { row: id }) }
     }
 }
 
 /// The size of `id` in the last frame, `first` before that. The kit draws again when it has changed.
 fn Kit.size_of<M>(k: buk.Kit<M>, id: ui.Id, first: ui.Size) -> ui.Size {
+    let r = k.asked(id, ui.Rect { x: 0.0, y: 0.0, w: first.w, h: first.h }, true)
+    ui.Size { w: r.w, h: r.h }
+}
+
+/// The same with its place in the window.
+fn Kit.rect_of<M>(k: buk.Kit<M>, id: ui.Id, first: ui.Rect) -> ui.Rect { k.asked(id, first, false) }
+
+priv fn Kit.asked<M>(k: buk.Kit<M>, id: ui.Id, first: ui.Rect, size_only: bool) -> ui.Rect {
     k.sizes.with { mut m =>
-        if m.get_view(id) is .Some(s) { return ui.Size { w: s.w, h: s.h } }
-        let _ = m.insert(id, first)
+        if m.get_cloned(id) is .Some((r, _)) { return r }
+        let _ = m.insert(id, (first, size_only))
         first
     }
 }

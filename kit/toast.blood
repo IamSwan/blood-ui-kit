@@ -1,0 +1,187 @@
+/// The one message at the bottom of the window, and what waits for it.
+namespace buk
+
+/// How long a message stays; one with a button or an error longer, so there is time to read it and decide.
+const TIME: u64 = 5000000000
+const LONG: u64 = 8000000000
+
+struct Toast<M> {
+    text: str
+    /// The button and its message.
+    button: Option<(str, M)>
+    error: bool
+    /// Its button undoes an edit: `drop_undo` ends it.
+    undo: bool
+}
+
+/// The words of a message.
+struct Words { text: str = "", button: str = "", error: bool = false }
+
+struct Toasts<M> {
+    now: Option<buk.Toast<M>> = .None
+    /// Shown when `now` ends.
+    waiting: Option<buk.Toast<M>> = .None
+    /// On screen whenever no other message is, until closed or ended: a name and a text.
+    lasting: Vec<(str, str)> = []
+    /// When `now` ends; 0: its time starts with the next turn of the loop.
+    due: u64 = 0
+    /// What is on screen, also while it fades: its text, its button and whether it is an error.
+    shown: buk.Words = buk.Words {}
+}
+
+/// Says that something is done.
+pub fn Kit.toast<M: std.Storable>(mut k: buk.Kit<M>, text: str) { k.toasts.show(buk.Toast { text: text.clone(), button: .None, error: false, undo: false }) }
+
+/// The same with a button: `k.toast_with("Deleted Work", "Undo", .Restore { .. })`.
+pub fn Kit.toast_with<M: std.Storable>(mut k: buk.Kit<M>, text: str, button: str, move msg: M) {
+    k.toasts.show(buk.Toast { text: text.clone(), button: .Some((button.clone(), move msg)), error: false, undo: false })
+}
+
+/// A message with "Undo" for an edit, which `drop_undo` ends. It goes before a plain message that is on screen (what the
+/// edit itself said), which then waits behind it.
+pub fn Kit.toast_undo<M: std.Storable>(mut k: buk.Kit<M>, text: str, move msg: M) {
+    let undo = k.texts.undo.clone()
+    k.toasts.show(buk.Toast { text: text.clone(), button: .Some((move undo, move msg)), error: false, undo: true })
+}
+
+/// There is nothing left to undo: what `toast_undo` showed goes.
+pub fn Kit.drop_undo<M: std.Storable>(mut k: buk.Kit<M>) {
+    if k.toasts.waiting is .Some(t) { if t.undo { k.toasts.waiting = .None } }
+    let on_screen = if k.toasts.now is .Some(t) { t.undo } else { false }
+    if on_screen { let _ = k.toasts.end() }
+}
+
+/// Says calmly what went wrong. It goes after a while, or with `dismiss_error`.
+pub fn Kit.error<M: std.Storable>(mut k: buk.Kit<M>, text: str) { k.toasts.show(buk.Toast { text: text.clone(), button: .None, error: true, undo: false }) }
+
+/// The same with a button: `k.error_with("Not saved", "Try again", .Save)`.
+pub fn Kit.error_with<M: std.Storable>(mut k: buk.Kit<M>, text: str, button: str, move msg: M) {
+    k.toasts.show(buk.Toast { text: text.clone(), button: .Some((button.clone(), move msg)), error: true, undo: false })
+}
+
+/// Ends the error on screen, for example because a later try worked.
+pub fn Kit.dismiss_error<M: std.Storable>(mut k: buk.Kit<M>) {
+    let error = if k.toasts.now is .Some(t) { t.error } else { false }
+    if error { let _ = k.toasts.end() }
+}
+
+/// An error that stays until its "Close" button or `end_lasting`. A newer one with the same `id` replaces it.
+pub fn Kit.show_lasting<M: std.Storable>(mut k: buk.Kit<M>, id: str, text: str) {
+    k.end_lasting(id)
+    k.toasts.lasting.push((id.clone(), text.clone()))
+}
+
+/// What `show_lasting` said about `id` is over.
+pub fn Kit.end_lasting<M: std.Storable>(mut k: buk.Kit<M>, id: str) {
+    let kept = Vec.new<(str, str)>()
+    for i in 0..k.toasts.lasting.len() { if k.toasts.lasting[i].0 != id { kept.push(k.toasts.lasting[i].clone()) } }
+    k.toasts.lasting = move kept
+}
+
+/// Puts `t` to wait, unless it has no button and the one that waits has.
+priv fn Toasts.wait<M: std.Storable>(mut q: buk.Toasts<M>, move t: buk.Toast<M>) {
+    let better = if q.waiting is .Some(o) { o.button is .Some(_) } else { false }
+    if t.button is .None && better { return }
+    q.waiting = .Some(move t)
+}
+
+/// The newest message is shown; only an error on screen keeps its time, and one message waits behind it.
+priv fn Toasts.show<M: std.Storable>(mut q: buk.Toasts<M>, move new: buk.Toast<M>) {
+    let old = std.mem.replace(mut q.now, .None)
+    if old is .Some(o) {
+        if o.error && !new.error {
+            q.now = .Some(move o)
+            q.wait(move new)
+            return
+        }
+        // The Undo of an edit goes first; what the edit itself said waits behind it. And an error must not take an Undo
+        // away. An older error gives way, with its button: waiting, it would take the place of the Undo behind it.
+        let has = o.button is .Some(_)
+        if (new.undo && !o.error && !has) || (new.error && !o.error && has) { q.wait(move o) }
+    }
+    q.now = .Some(move new)
+    q.due = 0
+}
+
+/// The message goes; the one that waits comes. The message of its button.
+fn Toasts.end<M: std.Storable>(mut q: buk.Toasts<M>) -> Option<M> {
+    let next = std.mem.replace(mut q.waiting, .None)
+    let old = std.mem.replace(mut q.now, move next)
+    q.due = 0
+    if old is .Some(t) { if t.button is .Some((_, m)) { return .Some(move m) } }
+    .None
+}
+
+/// Its button was pressed.
+fn Toasts.pressed<M: std.Storable>(mut q: buk.Toasts<M>) -> Option<M> {
+    if q.now is .Some(t) {
+        if t.button is .None { return .None }
+        return q.end()
+    }
+    if q.lasting.len() > 0 { let _ = q.lasting.remove(0) ?? ("", "") }
+    .None
+}
+
+/// The time of a message begins, or is over. Whether something changed.
+fn Kit.mind_toast<M: std.Storable>(mut k: buk.Kit<M>, now: u64) -> bool {
+    let changed = false
+    if k.toasts.now is .Some(t) {
+        if k.toasts.due == 0 {
+            k.toasts.due = now + if t.error || t.button is .Some(_) { LONG } else { TIME }
+            changed = true
+        }
+    }
+    if k.toasts.due > 0 && now >= k.toasts.due {
+        let _ = k.toasts.end()
+        return k.mind_toast(now) || true
+    }
+    let (text, button, error) = if k.toasts.now is .Some(t) {
+        (t.text.clone(), if t.button is .Some((b, _)) { b.clone() } else { "" }, t.error)
+    } else if k.toasts.lasting.len() > 0 { (k.toasts.lasting[0].1.clone(), k.texts.close.clone(), true) }
+    else { ("", "", false) }
+    let open = text != ""
+    if open != k.toast_open { k.toast_open = open; changed = true }
+    // It keeps its words while it fades.
+    if open && (k.toasts.shown.text != text || k.toasts.shown.button != button || k.toasts.shown.error != error) {
+        k.toasts.shown = buk.Words { text: move text, button: move button, error }
+        changed = true
+    }
+    changed
+}
+
+/// The message over the page. The pointer goes through it, except on its button.
+fn toast_float<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>) {
+    let t = k.t
+    let there = v.spring("toast-open", if k.toast_open { 1.0 } else { 0.0 }, buk.NORMAL)
+    if there < 0.01 || k.toasts.shown.text == "" { return }
+    let (text, action, error) = (k.toasts.shown.text.clone(), k.toasts.shown.button.clone(), k.toasts.shown.error)
+    let strong = buk.font(.Strong, buk.TEXT_BODY)
+    let button_w = if action == "" { 0.0 } else { std.f32.ceil(v.measure_text(action, buk.font(.Title, buk.TEXT_BODY))) + 18.0 }
+    let sides: f32 = 42.0 + if action == "" { 16.0 } else { 18.0 + button_w }
+    let most = k.size.w - k.toast_right - 2.0 * t.gutter
+    let w = std.num.min(most, sides + std.f32.ceil(v.measure_text(text, strong)))
+    let x = std.f32.floor((k.size.w - k.toast_right - w) / 2.0)
+    let docked = k.docked.with { mut d => d }
+    let y = k.size.h - 42.0 - (k.toast_bottom ?? if docked { t.dock + 10.0 } else { 24.0 })
+    let over = v.style(ui.Style { overlay: true, blocks_input: false })
+    // Fades as in the design, whose opacities are of colour values.
+    let card = v.style(ui.Style { overlay: true, blocks_input: false, bg: .Some(t.ink), radius: buk.RADIUS_FLOAT, opacity: if there >= 1.0 { 1.0 } else { t.dim(there) }, group_opacity: true })
+    v.col("toast", ui.Box { h: .Fill, style: over, pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 } }) { mut v =>
+        v.row("card", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: 42.0 }, align: .Center, gap: 10.0, style: card, pad: ui.Insets { left: 16.0, top: 0.0, right: if action == "" { 16.0 } else { 8.0 }, bottom: 0.0 } }) { mut v =>
+            icon(mut v, "icon", if error { .Alert } else { .Check }, 16.0, t.on_ink, if error { .Mark } else { .Check })
+            words_cut(mut v, "text", text, .Strong, buk.TEXT_BODY, t.on_ink)
+            v.describe_live_polite()
+            if action != "" { toast_button(k, mut v, action, button_w) }
+        }
+    }
+}
+
+priv fn toast_button<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, text: str, w: f32) {
+    let id = v.scope_id().child("do")
+    let lit = v.hover_within(id) && k.toast_open
+    let ways = buk.Ways { enabled: k.toast_open, ring_offset: -2.0, ring_tint: .Some(k.t.on_ink) }
+    let g = control_open(k, mut v, "do", text, ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: 28.0 }, align: .Center, justify: .Center }, ways, .Kit(.ToastPressed))
+    if lit { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: 9.0, y: 22.0, w: w - 18.0, h: 1.0 }, fill: k.t.on_ink }) }
+    words(mut v, "text", text, .Title, buk.TEXT_BODY, k.t.on_ink)
+    v.end(move g)
+}

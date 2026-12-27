@@ -22,9 +22,16 @@ pub struct Button {
     lifted: bool = false
     tip: str = ""
     disabled: bool = false
+    /// The widest it gets: a longer text is cut with dots. 0: as wide as its text.
+    most: f32 = 0.0
+    /// Tab passes it: another item of the row it is one of has the one stop.
+    skip: bool = false
+    row: ui.Id = ui.NO_KEY
 }
 
-pub fn button<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, b: buk.Button, move msg: M) {
+pub fn button<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, b: buk.Button, move msg: M) { button_sends(k, mut v, key, b, .App(move msg)) }
+
+fn button_sends<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, b: buk.Button, move msg: buk.Msg<M>) {
     let t = k.t
     let square = b.text == ""
     let quiet = b.kind is .Quiet
@@ -33,23 +40,25 @@ pub fn button<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, b: buk.But
     let side: f32 = if square { (h - 18.0) / 2.0 } else if quiet { 10.0 } else if low { 13.0 } else { 18.0 }
     let lit = lit(mut v, key, !b.disabled, b.open)
     let (rest, over) = match b.kind {
-        .Main => (t.ink, t.ink.with_alpha(0.86))
+        .Main => (t.ink, t.page.mix_srgb(t.ink, 0.86))
         .Quiet => {
             let to = match b.on { .Page => t.tone, .Sheet => t.tone_2, .Pop => t.pop_tone }
             (to.with_alpha(0.0), to)
         }
         .Plain => if b.on is .Pop { (t.pop_tone, t.tone_2) } else if b.lifted { (t.tone_2, t.page) } else { (t.tone, t.tone_2) }
     }
+    // A main button fades by its colours: through a thin fill its text would be gone.
+    let gone = b.disabled && b.kind is .Main
     let ink = match b.kind {
-        .Main => t.on_ink
+        .Main => if gone { t.page.mix_srgb(t.ink, 0.45).mix_srgb(t.on_ink, 0.45) } else { t.on_ink }
         .Quiet => if b.strong { t.ink } else { t.soft.mix_srgb(t.ink, lit) }
         .Plain => t.ink
     }
     let radius: f32 = if low { buk.RADIUS_CONTROL } else { buk.RADIUS_CARD }
     let style = v.style(ui.Style {
-        bg: .Some(rest.mix_srgb(over, lit))
+        bg: .Some(if gone { t.page.mix_srgb(t.ink, 0.45) } else { rest.mix_srgb(over, lit) })
         radius
-        opacity: if b.disabled { 0.45 } else { 1.0 }
+        opacity: if b.disabled && !gone { k.t.dim(0.45) } else { 1.0 }
     })
     let right = if b.icon_after is .None || square { side } else { side - 2.0 }
     let name = if square { b.tip } else { b.text }
@@ -57,11 +66,15 @@ pub fn button<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, b: buk.But
         w: .Hug, h: .Fixed { pt: h }, min_w: h, gap: 8.0, align: .Center, justify: .Center, style
         pad: ui.Insets { left: side, top: 0.0, right, bottom: 0.0 }
     }
-    control(k, mut v, key, name, box, buk.Ways { tip: b.tip.clone(), enabled: !b.disabled, meant: b.open, radius }, move msg) { mut v =>
+    control_sends(k, mut v, key, name, box, buk.Ways { tip: b.tip.clone(), enabled: !b.disabled, skip: b.skip, row: b.row, meant: b.open, radius }, move msg) { mut v =>
         icon(mut v, "icon", b.icon, 18.0, ink)
         if !square {
             let cut: buk.Cut = if quiet && !b.strong { .Strong } else { .Title }
-            words(mut v, "text", b.text, cut, if low { buk.TEXT_SMALL } else { buk.TEXT_BODY }, ink)
+            let size: f32 = if low { buk.TEXT_SMALL } else { buk.TEXT_BODY }
+            let room = b.most - side - right - (if b.icon is .None { 0.0 } else { 26.0 }) - if b.icon_after is .None { 0.0 } else { 26.0 }
+            if b.most > 0.0 && std.f32.ceil(v.measure_text(b.text, buk.font(cut, size))) > room {
+                v.row("cut", ui.Box { w: .Fixed { pt: std.num.max(0.0, room) } }) { mut v => words_cut(mut v, "text", b.text, cut, size, ink) }
+            } else { words(mut v, "text", b.text, cut, size, ink) }
         }
         icon(mut v, "after", b.icon_after, 18.0, ink)
     }

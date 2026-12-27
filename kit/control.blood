@@ -54,13 +54,39 @@ pub fn control<M>(
     move msg: M,
     body: |mut ui.View<buk.Msg<M>>| -> (),
 ) {
+    let g = control_open(k, mut v, key, name, b, ways, .App(move msg))
+    body(mut v)
+    control_close(mut v, move g, ways)
+}
+
+/// The same for what sends something else than a message of the app alone.
+@inline
+fn control_sends<M>(
+    k: buk.Kit<M>,
+    mut v: ui.View<buk.Msg<M>>,
+    key: str,
+    name: str,
+    b: ui.Box,
+    ways: buk.Ways,
+    move msg: buk.Msg<M>,
+    body: |mut ui.View<buk.Msg<M>>| -> (),
+) {
+    let g = control_open(k, mut v, key, name, b, ways, move msg)
+    body(mut v)
+    control_close(mut v, move g, ways)
+}
+
+fn control_open<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, name: str, b: ui.Box, ways: buk.Ways, move msg: buk.Msg<M>) -> ui.Group {
     let g = v.open_row(key, b)
     let id = v.last_id()
     k.note(id, ways.tip, ways.skip || !ways.enabled, ways.row)
-    if ways.enabled { v.on_click(.App(move msg)) }
+    if ways.enabled { v.on_click(move msg) }
     v.describe_click_label(name)
     ring(k, mut v, id, ways.radius, ways.ring_offset, ways.ring_tint ?? k.t.ink)
-    body(mut v)
+    g
+}
+
+fn control_close<M>(mut v: ui.View<buk.Msg<M>>, move g: ui.Group, ways: buk.Ways) {
     v.end(move g)
     if !ways.enabled {
         v.describe(ui.DISABLED, "")

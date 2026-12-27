@@ -26,7 +26,7 @@ pub struct Tokens {
     /// Menus and popovers.
     pub pop: ui.Color
     pub pop_tone: ui.Color
-    /// Behind a dialog, and under what floats.
+    /// Behind a dialog, and under what floats: 0.62 and 0.38 in the design, more here as the engine blends light.
     pub veil: ui.Color
     pub shadow: f32
     /// Text. `ink` also fills the main button, with `on_ink` on it.
@@ -103,6 +103,13 @@ pub fn rgb(hex: u32) -> ui.Color { ui.Color.from_rgb(hex, 1.0) }
 @inline
 priv fn pick(dark: bool, d: u32, l: u32) -> ui.Color { buk.rgb(if dark { d } else { l }) }
 
+/// The engine blends light, and the design's opacities are of colour values: the opacity that makes text fade as much as
+/// `share` would there.
+pub fn Tokens.dim(t: buk.Tokens, share: f32) -> f32 {
+    let to = t.page.mix_srgb(t.ink, share)
+    (to.g - t.page.g) / (t.ink.g - t.page.g)
+}
+
 /// The tokens of a window of `width` by `height` points.
 @budget(max_heap_allocs: 0)
 pub fn Tokens.new(dark: bool, still: bool, width: f32, height: f32) -> buk.Tokens {
@@ -120,7 +127,7 @@ pub fn Tokens.new(dark: bool, still: bool, width: f32, height: f32) -> buk.Token
         lifted_2: pick(dark, 0x484540, 0xf4f1ec)
         pop: pick(dark, 0x2b2926, 0xffffff)
         pop_tone: pick(dark, 0x3a3733, 0xf0ede8)
-        veil: if dark { ui.Color.from_rgb(0x0a0908, 0.62) } else { ui.Color.from_rgb(0x28221a, 0.38) }
+        veil: if dark { ui.Color.from_rgb(0x0a0908, 0.82) } else { ui.Color.from_rgb(0x28221a, 0.6) }
         shadow: if dark { 0.5 } else { 0.2 }
         ink: pick(dark, 0xf6f3ee, 0x1d1b19)
         on_ink: pick(dark, 0x171614, 0xfaf8f5)

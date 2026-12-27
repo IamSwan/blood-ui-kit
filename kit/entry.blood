@@ -343,7 +343,7 @@ fn field_line<M: std.Clone>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, help: str
                 v.describe_live_polite()
             }
         } else if help != "" {
-            let s = v.style(ui.Style { color: .Some(k.t.soft), font: buk.font(.Text, buk.TEXT_LABEL), opacity: if enabled { 1.0 } else { 0.45 } })
+            let s = v.style(ui.Style { color: .Some(k.t.soft), font: buk.font(.Text, buk.TEXT_LABEL), opacity: if enabled { 1.0 } else { k.t.dim(0.45) } })
             let wide = std.f32.ceil(v.measure_text(help, buk.font(.Text, buk.TEXT_LABEL))) + 1.0
             v.row("help", ui.Box { max_w: if linked { wide } else { 0.0 } }) { mut v => v.text_box("text", help, .Fill, .Fixed { pt: high }, s) }
         }
@@ -381,7 +381,7 @@ pub fn field<M: std.Clone>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, 
 }
 
 fn field_draw<M: std.Clone>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, f: buk.Field<M>) -> Option<str> {
-    let dim = v.style(ui.Style { opacity: if f.disabled { 0.45 } else { 1.0 } })
+    let dim = v.style(ui.Style { opacity: if f.disabled { k.t.dim(0.45) } else { 1.0 } })
     let g = v.open_col(key, ui.Box {})
     let around = v.open_col("in", ui.Box { style: dim })
     let said = entry(k, mut v, "box", buk.Entry {
@@ -453,7 +453,7 @@ pub fn secret<M: std.Clone>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str,
 
 fn secret_draw<M: std.Clone>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, s: buk.Secret<M>) -> Option<str> {
     let high: f32 = if s.tall { 44.0 } else { 40.0 }
-    let dim = v.style(ui.Style { opacity: if s.disabled { 0.45 } else { 1.0 } })
+    let dim = v.style(ui.Style { opacity: if s.disabled { k.t.dim(0.45) } else { 1.0 } })
     let g = v.open_col(key, ui.Box {})
     let around = v.open_stack("in", ui.Box { h: .Fixed { pt: high }, style: dim })
     let id = v.scope_id().child("box")
@@ -508,7 +508,7 @@ pub fn text_box<M: std.Clone>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: st
 }
 
 fn text_box_draw<M: std.Clone>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, b: buk.TextBox<M>) -> Option<str> {
-    let dim = v.style(ui.Style { opacity: if b.disabled { 0.45 } else { 1.0 } })
+    let dim = v.style(ui.Style { opacity: if b.disabled { k.t.dim(0.45) } else { 1.0 } })
     let g = v.open_col(key, ui.Box {})
     let around = v.open_col("in", ui.Box { style: dim })
     let said = entry(k, mut v, "box", buk.Entry {

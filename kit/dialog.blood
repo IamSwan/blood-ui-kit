@@ -1,0 +1,141 @@
+/// Dialogs: a question on a veil over the whole window.
+namespace buk
+
+pub struct Dialog<M> {
+    title: str = ""
+    text: str = ""
+    /// The main button and its message; Enter sends it too.
+    main: Option<(str, M)> = .None
+    main_disabled: bool = false
+    /// Why it is disabled.
+    main_tip: str = ""
+    /// The button before it; Escape sends its message.
+    cancel: Option<(str, M)> = .None
+    /// A third, quiet one at the left.
+    far: Option<(str, M)> = .None
+    /// 500 points instead of 400.
+    wide: bool = false
+    /// The first control in it takes the focus, not the button that Enter stands for: a field.
+    own_focus: bool = false
+}
+
+/// What the kit knows of a dialog on show: the control that had the focus before it, and which one gets it.
+@derive(Copy)
+struct Asked { id: ui.Id, first: ui.Id, own: bool, back: ui.Id = ui.NO_KEY, up: bool = false }
+
+/// A dialog, for as long as the app declares it. Declare it last on the page, not inside a part of it: it lies over what
+/// comes before. Tab stays inside, and the focus goes back to what opened it. `body` declares what stands between the
+/// text and the buttons.
+@inline
+pub fn dialog<M: std.Clone>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, d: buk.Dialog<M>, body: |mut ui.View<buk.Msg<M>>| -> ()) {
+    let layer = dialog_open(k, mut v, key, d)
+    let place = v.open_col("place", ui.Box { h: .Fill, align: .Center, justify: .Center, pad: ui.Insets.all(24.0) })
+    let card = dialog_card(k, mut v, d)
+    body(mut v)
+    dialog_buttons(k, mut v, d)
+    v.end(move card)
+    v.end(move place)
+    v.end(move layer)
+    v.describe_dialog()
+}
+
+fn dialog_open<M: std.Clone>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, d: buk.Dialog<M>) -> ui.Group {
+    let id = v.scope_id().child(key)
+    let up = k.dialog_up(id)
+    let shade = v.spring("$key-veil", if up { 1.0 } else { 0.0 }, buk.NORMAL)
+    let veil = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(k.t.veil.scale_alpha(shade)) })
+    let g = v.open_stack(key, ui.Box { h: .Fill, style: veil })
+    v.key(.Tab, ui.Mods {}, .Kit(.Tab { back: false }))
+    v.key(.Tab, ui.Mods { shift: true }, .Kit(.Tab { back: true }))
+    if d.cancel is .Some((_, m)) { v.key(.Escape, ui.Mods {}, .App(m.clone())) }
+    if d.main is .Some((_, m)) {
+        // On a button Enter is that button.
+        if !d.main_disabled && (k.focus.is_none() || k.is_text(k.focus)) { v.key(.Enter, ui.Mods {}, .App(m.clone())) }
+    }
+    // Nothing under the veil gets the pointer.
+    v.rect("under", ui.Box { h: .Fill })
+    k.note(v.last_id(), "", true)
+    v.on_input { move _ => .Take }
+    v.decorative()
+    let buttons = id.child("place").child("card").child("buttons")
+    let first = if d.main is .Some(_) && !d.main_disabled { buttons.child("main") } else if d.cancel is .Some(_) { buttons.child("cancel") } else { ui.NO_KEY }
+    k.asked_now.with { mut a =>
+        for i in 0..a.len() { if a[i].id == id { return } }
+        a.push(buk.Asked { id, first, own: d.own_focus })
+    }
+    g
+}
+
+fn dialog_card<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, d: buk.Dialog<M>) -> ui.Group {
+    let w: f32 = if d.wide { 500.0 } else { 400.0 }
+    let card = v.style(ui.Style {
+        overlay: true, blocks_input: true, bg: .Some(k.t.pop), radius: buk.RADIUS_SHEET
+        shadow_blur: 50.0, shadow_dy: 18.0, shadow_alpha: k.t.shadow
+    })
+    let g = v.open_col("card", ui.Box { w: .Fixed { pt: w }, style: card, pad: ui.Insets.all(24.0) })
+    lines(mut v, "title", d.title, .H2, buk.TEXT_H2, k.t.ink, w - 48.0)
+    v.describe_heading()
+    if d.text != "" {
+        v.spacer("space", .Fixed { pt: 1.0 }, .Fixed { pt: 8.0 })
+        lines(mut v, "text", d.text, .Text, buk.TEXT_BODY, k.t.soft, w - 48.0)
+    }
+    g
+}
+
+fn dialog_buttons<M: std.Clone>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, d: buk.Dialog<M>) {
+    if d.main is .None && d.cancel is .None { return }
+    // The text of the quiet button, not its fill, stands on the edge of the rest.
+    let left: f32 = if d.far is .Some(_) { 14.0 } else { 24.0 }
+    v.spacer("above", .Fixed { pt: 1.0 }, .Fixed { pt: 22.0 })
+    v.row("buttons", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+        if d.far is .Some((text, m)) { far_button(k, mut v, text, m.clone()) }
+        v.spacer("room", .Fill, .Fixed { pt: 1.0 })
+        if d.cancel is .Some((text, m)) { button(k, mut v, "cancel", buk.Button { text: text.clone(), on: .Pop }, m.clone()) }
+        if d.main is .Some((text, m)) {
+            button(k, mut v, "main", buk.Button { text: text.clone(), kind: .Main, on: .Pop, disabled: d.main_disabled, tip: if d.main_disabled { d.main_tip.clone() } else { "" } }, m.clone())
+        }
+    }
+}
+
+priv fn far_button<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, text: str, move m: M) {
+    button(k, mut v, "far", buk.Button { text: text.clone(), kind: .Quiet, on: .Pop }, move m)
+}
+
+/// Whether this dialog has been there for a frame: its veil comes from nothing.
+fn Kit.dialog_up<M>(k: buk.Kit<M>, id: ui.Id) -> bool {
+    for i in 0..k.dialogs.len() { if k.dialogs[i].id == id { return true } }
+    false
+}
+
+/// A dialog is on show: a shortcut of the page has to wait.
+pub fn Kit.asking<M>(k: buk.Kit<M>) -> bool { k.dialogs.len() > 0 }
+
+fn Kit.is_text<M>(k: buk.Kit<M>, id: ui.Id) -> bool { k.typed.with { mut m => m.contains(id) } }
+
+/// After a frame: a new dialog takes the focus, and one that is gone gives it back.
+fn Kit.mind_dialogs<M>(mut k: buk.Kit<M>, mut w: ui.Scene<buk.Msg<M>>) -> bool {
+    let changed = false
+    let now = k.asked_now.with { mut a => std.mem.replace(mut a, Vec.new<buk.Asked>()) }
+    for i in 0..now.len() {
+        let a = now[i]
+        if k.dialog_up(a.id) || w.rect_of(a.id) is .None { continue }
+        a.back = if k.open is .Some(o) { o.id } else { w.focused() }
+        k.open = .None
+        k.dialogs.push(a)
+        k.tip = .None
+        if a.own {
+            // The first stop of the dialog: Tab from nowhere.
+            w.eph.focus = ui.NO_KEY
+            k.wants = .Some(k.next_stop(mut w, false))
+        } else if !a.first.is_none() { k.wants = .Some(a.first) }
+        changed = true
+    }
+    while k.dialogs.len() > 0 {
+        let last = k.dialogs[k.dialogs.len() - 1]
+        if w.rect_of(last.id) is .Some(_) { break }
+        let _ = k.dialogs.pop() ?? last
+        if k.wants is .None { k.wants = .Some(last.back) }
+        changed = true
+    }
+    changed
+}

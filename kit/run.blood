@@ -16,6 +16,7 @@ fn whole<S, M: std.Clone + std.Storable>(
     v.stack("buk", ui.Box { h: .Fill, style: page }) { mut v =>
         v.key(.Tab, ui.Mods {}, .Kit(.Tab { back: false }))
         v.key(.Tab, ui.Mods { shift: true }, .Kit(.Tab { back: true }))
+        k.docked.with { mut d => d = false }
         draw(s, k, mut v)
         // The engine draws a focus ring of its own, except when a node says it stands for the control. The kit draws
         // its ring itself, so that node is nowhere.
@@ -23,12 +24,14 @@ fn whole<S, M: std.Clone + std.Storable>(
             let none = v.style(ui.Style { focus_for: k.focus })
             v.spacer_styled("no-ring", .Fixed { pt: 0.0 }, .Fixed { pt: 0.0 }, none)
         }
+        toast_float(k, mut v)
+        floats(k, mut v)
         tip(k, mut v)
     }
 }
 
 /// What the kit does with a message of its own.
-priv fn Kit.take<M>(mut k: buk.Kit<M>, e: buk.Event) {
+priv fn Kit.take<M>(mut k: buk.Kit<M>, w: ui.Scene<buk.Msg<M>>, e: buk.Event) {
     match e {
         .Nothing => ()
         .Tab { back } => { k.tab = .Some(back) }
@@ -36,6 +39,25 @@ priv fn Kit.take<M>(mut k: buk.Kit<M>, e: buk.Event) {
             k.by_key = true
             k.wants = .Some(id)
         }
+        .Open { id } => {
+            let was = k.is_open(id)
+            k.shut()
+            if !was { if w.rect_of(id) is .Some(at) { k.open = .Some(buk.Open { id, at, apart: 6.0 }) } }
+        }
+        .MenuKey { id } => if w.rect_of(id) is .Some(at) {
+            k.by_key = true
+            k.open = .Some(buk.Open { id, at, apart: 6.0 })
+        }
+        .Context { id, x, y } => {
+            k.by_key = false
+            k.open = .Some(buk.Open { id, at: ui.Rect { x, y, w: 0.0, h: 0.0 }, apart: 0.0 })
+        }
+        .Shut => k.shut()
+        .Card { row, i } => {
+            k.by_key = true
+            k.called = .Some((row, i, 4))
+        }
+        .ToastPressed => ()
         .Pane { what } => { k.pane = .Some(what) }
         .Typed => { k.caret_due = 0 }
         .Reveal { id } => {
@@ -59,12 +81,21 @@ fn answer<S, M: std.Clone + std.Storable>(
     move msg: buk.Msg<M>,
     update: |mut S, mut buk.Kit<M>, move M, mut ui.Cmds<buk.Msg<M>>| -> () from { update },
 ) {
+    let asked: Option<buk.Event> = .None
+    let msg: buk.Msg<M> = if msg is .Kit(.ToastPressed) {
+        if k.toasts.pressed() is .Some(m) { buk.Msg.App(move m) } else { buk.Msg.Kit(.Nothing) }
+    } else { move msg }
     let sink = ui.dispatch_prepare(mut w)
     match move msg {
         .App(m) => update(mut s, mut k, move m, mut sink)
-        .Kit(e) => k.take(e)
+        .Pick(m) => {
+            k.shut()
+            update(mut s, mut k, move m, mut sink)
+        }
+        .Kit(e) => asked = .Some(e)
     }
     ui.dispatch_commit(mut w, move sink)
+    if asked is .Some(e) { k.take(w, e) }
 }
 
 /// Feeds one input to the window without a system, as tests do.
@@ -187,18 +218,30 @@ priv fn Kit.patience<M>(k: buk.Kit<M>, w: ui.Scene<buk.Msg<M>>) -> u64 {
     let due: u64 = w.now_ns + 1000000000
     if w.next_deadline_ns() is .Some(t) { due = std.num.min(due, t) }
     if k.rest_due > 0 { due = std.num.min(due, k.rest_due) }
+    if k.toasts.due > 0 { due = std.num.min(due, k.toasts.due) }
     if k.caret_due > 0 { due = std.num.min(due, k.caret_due) }
     if due <= w.now_ns { 1 } else { (due - w.now_ns) / 1000000 + 1 }
 }
 
 /// After input: moves the focus where the kit or the app wants it, and minds the tooltip.
-pub fn Kit.settle<M>(mut k: buk.Kit<M>, mut w: ui.Scene<buk.Msg<M>>) {
-    let changed = false
+pub fn Kit.settle<M: std.Clone + std.Storable>(mut k: buk.Kit<M>, mut w: ui.Scene<buk.Msg<M>>) {
+    let changed = k.mind_open(w)
+    if k.mind_dialogs(mut w) { changed = true }
+    if k.mind_toast(w.now_ns) { changed = true }
     if k.tab is .Some(back) {
         k.tab = .None
         k.by_key = true
         let to = k.next_stop(mut w, back)
         k.focus_to(mut w, to)
+        changed = true
+    }
+    if k.called is .Some((row, i, tries)) {
+        // A card far from view is there from the next frame on.
+        let id = k.notes.with { mut m => if m.get_view(row.child("#$i")) is .Some(n) { n.row } else { ui.NO_KEY } }
+        if !id.is_none() && w.rect_of(id) is .Some(_) {
+            k.wants = .Some(id)
+            k.called = .None
+        } else { k.called = if tries > 0 { .Some((row, i, tries - 1)) } else { .None } }
         changed = true
     }
     if k.wants is .Some(id) {
@@ -214,8 +257,9 @@ pub fn Kit.settle<M>(mut k: buk.Kit<M>, mut w: ui.Scene<buk.Msg<M>>) {
     let new_focus = at != k.focus
     let box = w.rect_of(at) ?? ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
     if at != k.focus && !at.is_none() {
-        let row = k.notes.with { mut m => if m.get_view(at) is .Some(n) { n.row } else { ui.NO_KEY } }
+        let (row, place) = k.notes.with { mut m => if m.get_view(at) is .Some(n) { (n.row, n.place) } else { (ui.NO_KEY, -1i64) } }
         if !row.is_none() { let _ = k.stops.insert(row, at) }
+        if place >= 0 { let _ = k.places.insert(row, place) }
     }
     if at != k.focus { k.text_focus(at) }
     if at != k.focus || box.w != k.focus_w || box.h != k.focus_h {
@@ -276,19 +320,19 @@ priv fn Kit.mind_text<M>(mut k: buk.Kit<M>, w: ui.Scene<buk.Msg<M>>) -> bool {
     k.sizes.with { mut m => for x in m.keys_view()[0..] { ids.push(x) } }
     for i in 0..ids.len() {
         if w.rect_of(ids[i]) is .Some(r) {
-            let old = k.sizes.with { mut m =>
-                let o = m.get_cloned(ids[i]) ?? ui.Size { w: 0.0, h: 0.0 }
-                m.insert(ids[i], ui.Size { w: r.w, h: r.h })
-                o
+            let (old, size_only) = k.sizes.with { mut m =>
+                let (o, only) = m.get_cloned(ids[i]) ?? (r, true)
+                m.insert(ids[i], (r, only))
+                (o, only)
             }
-            if old.w != r.w || old.h != r.h { changed = true }
+            if old.w != r.w || old.h != r.h || (!size_only && (old.x != r.x || old.y != r.y)) { changed = true }
         }
     }
     changed
 }
 
 /// The control Tab goes to: a row of chips or cards is one stop, so its other items are passed.
-priv fn Kit.next_stop<M>(k: buk.Kit<M>, mut w: ui.Scene<buk.Msg<M>>, back: bool) -> ui.Id {
+fn Kit.next_stop<M>(k: buk.Kit<M>, mut w: ui.Scene<buk.Msg<M>>, back: bool) -> ui.Id {
     let start = w.eph.focus
     let to = start
     for _ in 0..1000 {

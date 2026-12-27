@@ -70,10 +70,10 @@ priv fn ref_middle(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
         buk.button(k, mut v, "delete", buk.Button { text: "Delete" }, .Nothing)
     }
     v.col("sliders", ui.Box {}) { mut v =>
-        buk.slider_row(k, mut v, "speed", buk.Slider { name: "Speed", value: s.r.slide, said: "0.4x" }, 87.0, { e => .Slide { to: e.value } })
-        buk.slider_row(k, mut v, "warmth", buk.Slider { name: "Warmth", value: 0.5, both: true, said: "0" }, 87.0, { _ => .Nothing })
-        buk.slider_row(k, mut v, "fade", buk.Slider { name: "Fade", value: 1.0, said: "100%" }, 87.0, { _ => .Nothing })
-        buk.slider_row(k, mut v, "scale", buk.Slider { name: "Scale", said: "0%", disabled: true }, 87.0, { _ => .Nothing })
+        buk.slider_row(k, mut v, "speed", buk.Slider { name: "Speed", value: s.r.slide, said: "0.4x" }, 80.0, { e => .Slide { to: e.value } })
+        buk.slider_row(k, mut v, "warmth", buk.Slider { name: "Warmth", value: 0.5, both: true, said: "0" }, 80.0, { _ => .Nothing })
+        buk.slider_row(k, mut v, "fade", buk.Slider { name: "Fade", value: 1.0, said: "100%" }, 80.0, { _ => .Nothing })
+        buk.slider_row(k, mut v, "scale", buk.Slider { name: "Scale", said: "0%", disabled: true }, 80.0, { _ => .Nothing })
     }
     v.row("switches", line_of(24.0)) { mut v =>
         buk.switch(k, mut v, "both", buk.Switch { text: "Both ways", checked: s.r.both }, { on => .Both { on } })

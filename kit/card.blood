@@ -1,0 +1,265 @@
+/// Cards: a picture and its name.
+namespace buk
+
+/// A group of cards: one Tab stop, and the arrows move between them.
+@derive(Copy)
+pub struct Cards {
+    count: u64
+    /// Cards beside each other; 0: all in one row.
+    columns: u64 = 0
+    /// The chosen card, which Tab goes to. -1: it goes to the one that had the focus last.
+    current: i64 = -1
+    /// Whose cards these are, where not all of them stand in one row or column of the app: that of the grid.
+    row: ui.Id = ui.NO_KEY
+}
+
+/// What the card at `i` is told about its place.
+@derive(Copy)
+struct Spot { row: ui.Id, i: u64, group: buk.Cards, stop: bool }
+
+fn Kit.spot<M>(k: buk.Kit<M>, scope: ui.Id, group: buk.Cards, i: u64) -> buk.Spot {
+    let row = if group.row.is_none() { scope } else { group.row }
+    buk.Spot { row, i, group, stop: k.stop_of(row, group) == i.to_i64() }
+}
+
+/// The card Tab goes to.
+fn Kit.stop_of<M>(k: buk.Kit<M>, row: ui.Id, group: buk.Cards) -> i64 {
+    let at = if group.current >= 0 { group.current } else { k.places.get_cloned(row) ?? 0i64 }
+    if at >= group.count.to_i64() { 0 } else { at }
+}
+
+/// The arrows between the cards, for the control declared last.
+fn spot_keys<M>(mut v: ui.View<buk.Msg<M>>, s: buk.Spot) {
+    let last = s.group.count.to_i64() - 1
+    let i = s.i.to_i64()
+    let ways: [(ui.KeyIn, i64); 4] = [(.Left, i - 1), (.Right, i + 1), (.Home, 0), (.End, last)]
+    for n in 0u64..4 {
+        let (code, to) = ways[n]
+        v.on_key(code, ui.Mods {}, if to >= 0 && to <= last { .Kit(.Card { row: s.row, i: to }) } else { .Kit(.Nothing) })
+    }
+    let by = s.group.columns.to_i64()
+    if by == 0 || by > last { return }
+    v.on_key(.Up, ui.Mods {}, if i - by >= 0 { .Kit(.Card { row: s.row, i: i - by }) } else { .Kit(.Nothing) })
+    v.on_key(.Down, ui.Mods {}, if i + by <= last { .Kit(.Card { row: s.row, i: i + by }) } else { .Kit(.Nothing) })
+}
+
+/// Many large cards beside each other, as many as `narrowest` lets in, at least 3. Only those in view and the rows
+/// around them exist, so that a long list opens as fast as a short one.
+@derive(Copy)
+pub struct Grid {
+    count: u64
+    /// Narrower than this less the gap, and there is one column less.
+    narrowest: f32 = 260.0
+}
+
+/// `body` declares the card at a place: `large_card(k, mut v, cards, i, LargeCard { width, .. }, ..)`.
+@inline
+pub fn card_grid<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, g: buk.Grid, body: |move buk.Cards, u64, f32, mut ui.View<buk.Msg<M>>| -> ()) {
+    let step = k.t.large_height + 76.0
+    let id = v.scope_id().child(key)
+    let at = k.rect_of(id, ui.Rect { x: 0.0, y: 0.0, w: k.size.w - 2.0 * k.t.gutter, h: 0.0 })
+    let columns = std.num.max(3, std.f32.floor((at.w + buk.GAP_LARGE) / g.narrowest).to_i64()).to_u64()
+    let width = (at.w - (columns - 1).to_f32() * buk.GAP_LARGE) / columns.to_f32()
+    let rows = (g.count + columns - 1) / columns
+    let cards = buk.Cards { count: g.count, columns, row: id }
+    let first = std.f32.floor(-at.y / step).to_i64() - 1
+    let last = std.f32.floor((k.size.h - at.y) / step).to_i64() + 1
+    let stop = k.stop_of(id, cards) / columns.to_i64()
+    let called = if k.called is .Some((row, i, _)) { if row == id { i / columns.to_i64() } else { -1 } } else { -1 }
+    let grid = v.open_col(key, ui.Box { h: .Fixed { pt: rows.to_f32() * step } })
+    let passed: u64 = 0
+    for row in 0..rows {
+        let r = row.to_i64()
+        if (r < first || r > last) && r != stop && r != called { passed += 1; continue }
+        if passed > 0 { v.spacer("space$row", .Fixed { pt: 1.0 }, .Fixed { pt: passed.to_f32() * step }) }
+        passed = 0
+        let line = v.open_row_at("row", row, ui.Box { h: .Fixed { pt: step }, gap: buk.GAP_LARGE })
+        for n in 0..columns {
+            let i = row * columns + n
+            if i < g.count { body(cards, i, width, mut v) }
+        }
+        v.end(move line)
+    }
+    v.end(move grid)
+}
+/// A small card: a picture and its name, one of a group with one chosen.
+pub struct Card {
+    /// Drawn over the whole picture: give it the shape of that (`Tokens.card_width` by `card_height`).
+    picture: ui.ImageId = ui.ImageId.none()
+    text: str = ""
+    /// Second-level words right of the name: "Not saved".
+    note: str = ""
+    /// What it is made of: its icons, and in words for assistive technology.
+    made: Vec<buk.Mark> = []
+    made_text: str = ""
+    chosen: bool = false
+    /// 0: the sizes of the tokens.
+    width: f32 = 0.0
+    picture_height: f32 = 0.0
+}
+
+/// The card at `i` of `group`, in a row or grid the app opened. `context_menu` after it gives it a menu.
+pub fn card<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, group: buk.Cards, i: u64, c: buk.Card, move msg: M) {
+    let t = k.t
+    let spot = k.spot(v.scope_id(), group, i)
+    let key = "c$i"
+    let id = v.scope_id().child(key)
+    let w = if c.width > 0.0 { c.width } else { t.card_width }
+    let high = if c.picture_height > 0.0 { c.picture_height } else { t.card_height }
+    let lit = lit(mut v, key, true, k.is_open(id))
+    let ink = if c.chosen { t.ink } else { t.soft.mix_srgb(t.ink, lit) }
+    let cut: buk.Cut = if c.chosen { .Title } else { .Strong }
+    let made = c.made.len().to_f32()
+    let room = w - 6.0 - (if c.chosen { 21.0 } else { 0.0 })
+        - (if c.note != "" { 6.0 + std.f32.ceil(v.measure_text(c.note, buk.font(.Text, buk.TEXT_LABEL))) } else { 0.0 })
+        - if made > 0.0 { 6.0 + made * 17.0 - 3.0 } else { 0.0 }
+    let is_cut = v.measure_text(c.text, buk.font(cut, buk.TEXT_SMALL)) > room + 0.5
+    let name = "${c.text}${if c.made_text != "" { ". ${c.made_text}" } else { "" }}${if c.note != "" { ". ${c.note}" } else { "" }}"
+    let g = v.open_col(key, ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: high + 32.0 } })
+    k.note(id, if is_cut && !k.is_open(id) { c.text } else { "" }, !spot.stop, spot.row, i.to_i64())
+    v.on_click(.App(move msg))
+    v.describe_click_label(name)
+    if c.chosen { chosen_ring(k, mut v, w, high, buk.RADIUS_CARD) }
+    pic(k, mut v, "picture", c.picture, w, high, buk.RADIUS_CARD, lit, k.ringed(id) || k.is_open(id))
+    v.spacer("under", .Fixed { pt: 1.0 }, .Fixed { pt: 6.0 })
+    v.row("words", ui.Box { h: .Fixed { pt: 26.0 }, gap: 6.0, align: .Center, pad: ui.Insets.xy(3.0, 0.0) }) { mut v =>
+        if c.chosen { icon(mut v, "check", .Check, 15.0, t.ink, .Check) }
+        words_cut(mut v, "name", c.text, cut, buk.TEXT_SMALL, ink)
+        if c.note != "" { words(mut v, "note", c.note, .Text, buk.TEXT_LABEL, t.soft) }
+        if c.made.len() > 0 { mark_row(mut v, "made", c.made[0..], true, ink) }
+    }
+    v.end(move g)
+    v.describe_radio(c.chosen)
+    spot_keys(mut v, spot)
+}
+
+/// 2 points wide, 3 off the picture. Call it before the first child.
+fn chosen_ring<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, w: f32, h: f32, radius: f32) {
+    let _ = v.paint_rect(ui.PaintRect {
+        at: ui.Rect { x: -5.0, y: -5.0, w: w + 10.0, h: h + 10.0 }
+        fill: ui.Color.clear(), radius: radius + 5.0, border_w: 2.0, border_color: k.t.ink
+    })
+}
+
+/// A picture with round corners. Without one its place is `sheet`. The focus lies inside it, because the chosen one has
+/// its ring outside, and between two lines of the page, because the picture under it can have any colour.
+fn pic<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, p: ui.ImageId, w: f32, h: f32, radius: f32, lit: f32, focused: bool) {
+    let t = k.t
+    let box = ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style: v.style(ui.Style { bg: .Some(t.sheet), radius, clip_children: true }) }
+    v.stack(key, box) { mut v =>
+        if !p.is_none() {
+            let s = v.style(ui.Style { radius })
+            v.image_styled("image", ui.Size { w, h }, p, s)
+            v.decorative()
+        }
+        if lit > 0.0 {
+            // 0.07 of the ink in the design, of colour values.
+            let s = v.style(ui.Style { bg: .Some(t.ink.with_alpha(lit * if t.dark { 0.045 } else { 0.12 })), radius })
+            v.rect("lit", ui.Box { h: .Fill, style: s })
+        }
+        if focused {
+            for i in 0u64..2 {
+                let by = 4.0 + i.to_f32()
+                let s = v.style(ui.Style { bg: .Some(ui.Color.clear()), radius: radius - by, border_w: if i == 0 { 4.0 } else { 2.0 }, border: .Some(if i == 0 { t.page } else { t.ink }) })
+                v.row_at("ring", i, ui.Box { h: .Fill, pad: ui.Insets.all(by) }) { mut v => v.rect("line", ui.Box { h: .Fill, style: s }) }
+            }
+        }
+    }
+}
+
+/// A large card: the picture opens it, the button uses it, and "..." holds the rest.
+pub struct LargeCard {
+    picture: ui.ImageId = ui.ImageId.none()
+    text: str = ""
+    /// One line under the name, with an icon when it is a state.
+    line: str = ""
+    line_icon: buk.Icon = .None
+    badge: str = ""
+    badge_icon: buk.Icon = .Bookmark
+    /// What it is made of, on the picture, and the same in words.
+    made: Vec<buk.Mark> = []
+    made_text: str = ""
+    chosen: bool = false
+    /// The text of its button; "": it has none.
+    action: str = ""
+    action_disabled: bool = false
+    action_tip: str = ""
+    /// What the picture does, for assistive technology; "": "Open".
+    open_name: str = ""
+    /// The width there is for it: that of a column of its grid.
+    width: f32 = 270.0
+}
+
+/// The card at `i` of `group`. Tab goes from the picture to its buttons, then out of the group; the arrows move between
+/// pictures. `menu` gives the rows of "...", none for no menu, and is asked only while that is open; the words and the
+/// picture have the same menu for a right click.
+@inline
+pub fn large_card<M: std.Storable>(
+    k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, group: buk.Cards, i: u64, c: buk.LargeCard, has_menu: bool,
+    move opened: M, move used: Option<M>, menu: || -> buk.Menu, picked: |i64| -> M,
+) {
+    let (g, owner) = large_card_face(k, mut v, group, i, c, has_menu, move opened, move used)
+    if !owner.is_none() {
+        let m = menu()
+        let sends = Vec.new<M>()
+        for n in 0..m.rows.len() { sends.push(picked(n.to_i64())) }
+        k.hold(buk.Held { owner, inside: .Menu { m: move m, sends: move sends } })
+    }
+    v.end(move g)
+}
+
+fn large_card_face<M>(
+    k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, group: buk.Cards, i: u64, c: buk.LargeCard, has_menu: bool, move opened: M, move used: Option<M>,
+) -> (ui.Group, ui.Id) {
+    let t = k.t
+    let spot = k.spot(v.scope_id(), group, i)
+    let w = c.width
+    let id = v.scope_id().child("card$i").child("face")
+    let whole = v.open_col("card$i", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: t.large_height + 54.0 } })
+    let words_id = v.scope_id().child("words")
+    let more = words_id.child("more")
+    let open_now = k.is_open(id)
+    let lit = lit(mut v, "face", true, open_now)
+    let verb = if c.open_name == "" { k.texts.open.clone() } else { c.open_name.clone() }
+    let name = "$verb ${c.text}${if c.made_text != "" { ". ${c.made_text}" } else { "" }}${if c.line != "" { ". ${c.line}" } else { "" }}"
+    let g = v.open_stack("face", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: t.large_height } })
+    let face = v.last_id()
+    k.note(face, "", !spot.stop, spot.row, i.to_i64())
+    v.on_click(.App(move opened))
+    v.describe_click_label(name)
+    if c.chosen { chosen_ring(k, mut v, w, t.large_height, buk.RADIUS_SHEET) }
+    pic(k, mut v, "picture", c.picture, w, t.large_height, buk.RADIUS_SHEET, lit, k.ringed(face) || open_now)
+    v.col("on", ui.Box { h: .Fill, pad: ui.Insets.all(8.0) }) { mut v =>
+        v.row("top", ui.Box { h: .Fixed { pt: 24.0 }, justify: .End }) { mut v => if c.badge != "" { badge(k, mut v, "badge", c.badge, c.badge_icon) } }
+        v.spacer("room", .Fixed { pt: 1.0 }, .Fill)
+        if c.made.len() > 0 { mark_pill(k, mut v, "made", c.made[0..]) }
+    }
+    v.end(move g)
+    spot_keys(mut v, spot)
+    if has_menu { context_ways(mut v, face) }
+    v.row("words", ui.Box { h: .Fixed { pt: 54.0 }, gap: 8.0, pad: ui.Insets { left: 4.0, top: 8.0, right: 2.0, bottom: 0.0 }, align: .Center }) { mut v =>
+        v.col("text", ui.Box { h: .Fill }) { mut v =>
+            v.row("name", ui.Box { h: .Fixed { pt: 22.0 }, align: .Center }) { mut v => words_cut(mut v, "text", c.text, .H3, buk.TEXT_H3, t.ink) }
+            v.row("line", ui.Box { h: .Fixed { pt: 18.0 }, gap: 5.0, align: .Center }) { mut v =>
+                icon(mut v, "icon", c.line_icon, 14.0, t.soft)
+                words_cut(mut v, "text", c.line, .Text, buk.TEXT_LABEL, t.soft)
+            }
+        }
+        if used is .Some(m) {
+            button(k, mut v, "use", buk.Button { text: c.action.clone(), small: true, disabled: c.action_disabled, tip: c.action_tip.clone(), skip: !spot.stop }, move m)
+        }
+        if has_menu {
+            button_sends(k, mut v, "more", buk.Button { icon: .Dots, tip: "${k.texts.more_for}${c.text}", kind: .Quiet, small: true, skip: !spot.stop, open: k.is_open(more) }, .Kit(.Open { id: more }))
+        }
+    }
+    if has_menu {
+        k.note(words_id, "", true)
+        v.on_input { move e =>
+            match e.kind {
+                .Up { button } => if button is .Right { .Send(.Kit(.Context { id: face, x: e.x, y: e.y })) } else { .Pass }
+                _ => .Pass
+            }
+        }
+    }
+    (move whole, if k.is_open(face) { face } else if k.is_open(more) { more } else { ui.NO_KEY })
+}

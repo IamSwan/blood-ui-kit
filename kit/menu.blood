@@ -1,0 +1,308 @@
+/// Menus: one under a button, one for a right click. The one that is open lies over the whole window.
+namespace buk
+
+/// One row of a menu.
+pub struct Row {
+    text: str = ""
+    /// A second line, 13 points.
+    sub: str = ""
+    icon: buk.Icon = .None
+    /// Instead of the icon: 44 by 20, unless the menu says otherwise.
+    picture: Option<ui.ImageId> = .None
+    /// The chosen one of several.
+    checked: bool = false
+    disabled: bool = false
+    /// Why it is disabled, or its whole name when that is cut.
+    tip: str = ""
+    /// The name of the rows below it, not a choice.
+    heading: bool = false
+    /// 6 points of space above it, where another app has a line.
+    gap: bool = false
+    /// The keys that do the same, at the right: "Alt+Left".
+    keys: str = ""
+}
+
+pub struct Menu {
+    rows: Vec<buk.Row> = []
+    /// For assistive technology. A menu under a button has the name of that.
+    name: str = ""
+    /// The row that has the focus first; -1: the first that can be chosen.
+    start: i64 = -1
+    picture_w: f32 = 44.0
+    picture_h: f32 = 20.0
+    /// The widest it gets for its texts.
+    most: f32 = 330.0
+    /// It hangs from the right edge of its button; from the left one where there is no room for that.
+    align_right: bool = false
+}
+
+/// The menu or popover that is open: whose it is, where that is in the window, and how far off it stands.
+@derive(Copy)
+struct Open { id: ui.Id, at: ui.Rect, apart: f32, fresh: bool = true }
+
+/// What `draw` says is in it.
+enum Inside<M> {
+    Menu { m: buk.Menu, sends: Vec<M> }
+}
+
+struct Held<M> { owner: ui.Id, inside: buk.Inside<M> }
+
+pub fn Kit.is_open<M>(k: buk.Kit<M>, id: ui.Id) -> bool { if k.open is .Some(o) { o.id == id } else { false } }
+
+fn Kit.hold<M: std.Storable>(k: buk.Kit<M>, move h: buk.Held<M>) { k.held.with { mut m => { let _ = std.mem.replace(mut m, .Some(move h)) } } }
+
+/// Closes what is open; the focus goes back to what had it.
+pub fn Kit.shut<M>(mut k: buk.Kit<M>) {
+    if k.open is .Some(o) {
+        k.open = .None
+        k.wants = .Some(o.id)
+        k.row = -1
+    }
+}
+
+/// The row of the open menu that the pointer or the focus of the keyboard is on, to show what it would do; -1 without.
+/// `key` is that of the button, `v` the view it stands in.
+pub fn Kit.row_of<M>(k: buk.Kit<M>, v: ui.View<buk.Msg<M>>, key: str) -> i64 {
+    if k.is_open(v.scope_id().child(key)) { k.row } else { -1 }
+}
+
+/// A button that opens a menu: with text and a chevron, or a square one with only an icon (then give it a `tip`).
+/// `picked` gives the message for a row.
+@inline
+pub fn menu_button<M: std.Storable>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, b: buk.Button, move m: buk.Menu, picked: |i64| -> M) {
+    let id = v.scope_id().child(key)
+    let name = if b.text == "" { b.tip.clone() } else { b.text.clone() }
+    menu_button_face(k, mut v, key, id, b)
+    if k.is_open(id) {
+        let sends = Vec.new<M>()
+        for i in 0..m.rows.len() { sends.push(picked(i.to_i64())) }
+        if m.name == "" { m.name = move name }
+        k.hold(buk.Held { owner: id, inside: .Menu { m: move m, sends: move sends } })
+    }
+}
+
+fn menu_button_face<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, id: ui.Id, b: buk.Button) {
+    let face = buk.Button {
+        text: b.text.clone(), icon: b.icon, icon_after: if b.text == "" { .None } else { .ChevronDown }
+        kind: b.kind, small: b.small, on: b.on, open: b.open || k.is_open(id), strong: b.strong, lifted: b.lifted
+        tip: b.tip.clone(), disabled: b.disabled, most: b.most, skip: b.skip, row: b.row
+    }
+    button_sends(k, mut v, key, face, .Kit(.Open { id }))
+    v.describe(if b.disabled { ui.DISABLED } else if k.is_open(id) { ui.EXPANDED } else { 0 }, "")
+}
+
+/// Gives the control declared last a menu for a right click, the Menu key and Shift+F10. `menu` is asked only while it is
+/// open.
+@inline
+pub fn context_menu<M: std.Storable>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, menu: || -> buk.Menu, picked: |i64| -> M) {
+    let id = v.last_id()
+    context_ways(mut v, id)
+    if k.is_open(id) {
+        let m = menu()
+        let sends = Vec.new<M>()
+        for i in 0..m.rows.len() { sends.push(picked(i.to_i64())) }
+        k.hold(buk.Held { owner: id, inside: .Menu { m: move m, sends: move sends } })
+    }
+}
+
+fn context_ways<M>(mut v: ui.View<buk.Msg<M>>, id: ui.Id) {
+    v.on_key(.F { n: 10 }, ui.Mods { shift: true }, .Kit(.MenuKey { id }))
+    // The Menu key comes as this one.
+    v.on_key(.F { n: 10 }, ui.Mods {}, .Kit(.MenuKey { id }))
+    v.on_input { move e =>
+        match e.kind {
+            .Up { button } => if button is .Right { .Send(.Kit(.Context { id, x: e.x, y: e.y })) } else { .Pass }
+            _ => .Pass
+        }
+    }
+}
+
+/// Whether a row can be chosen.
+fn Menu.can(m: buk.Menu, i: i64) -> bool {
+    if i < 0 || i >= m.rows.len().to_i64() { return false }
+    !m.rows[i.to_u64()].heading && !m.rows[i.to_u64()].disabled
+}
+
+/// The next row from `i` on that can be chosen, or -1.
+fn Menu.next(m: buk.Menu, i: i64, by: i64) -> i64 {
+    let at = i
+    while at >= 0 && at < m.rows.len().to_i64() {
+        if m.can(at) { return at }
+        at += by
+    }
+    -1
+}
+
+/// How wide the rows are without the space around them, and how high each is in `width`.
+priv fn row_wide<M>(mut v: ui.View<buk.Msg<M>>, m: buk.Menu, r: buk.Row) -> f32 {
+    if r.heading { return 20.0 + std.f32.ceil(v.measure_text(r.text, buk.font(.Strong, buk.TEXT_LABEL))) }
+    let text = std.f32.ceil(v.measure_text(r.text, buk.font(.Strong, buk.TEXT_BODY)))
+    let sub = std.f32.ceil(v.measure_text(r.sub, buk.font(.Text, buk.TEXT_LABEL)))
+    row_sides(mut v, m, r) + std.num.max(text, sub)
+}
+
+/// What a row has beside its words.
+priv fn row_sides<M>(mut v: ui.View<buk.Msg<M>>, m: buk.Menu, r: buk.Row) -> f32 {
+    let w: f32 = 20.0
+    if r.picture is .Some(_) { w += m.picture_w + 11.0 } else if !(r.icon is .None) { w += 29.0 }
+    if r.keys != "" { w += 11.0 + std.f32.ceil(v.measure_text(r.keys, buk.font(.Text, buk.TEXT_LABEL))) }
+    if r.checked { w += 29.0 }
+    w
+}
+
+priv fn row_high<M>(mut v: ui.View<buk.Msg<M>>, m: buk.Menu, r: buk.Row, width: f32) -> f32 {
+    if r.heading { return 12.0 + line(buk.TEXT_LABEL) }
+    let words = line(buk.TEXT_BODY)
+    if r.sub != "" {
+        let room = std.num.max(20.0, width - row_sides(mut v, m, r))
+        words += lay(mut v, r.sub, buk.font(.Text, buk.TEXT_LABEL), room, true).len().to_f32() * line(buk.TEXT_LABEL)
+    }
+    std.num.max(38.0, std.num.max(words, if r.picture is .Some(_) { m.picture_h } else { 0.0 }) + 10.0)
+}
+
+/// What is open, over everything.
+fn floats<M: std.Clone + std.Storable>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>) {
+    let .Some(o) = k.open else { return }
+    let held = k.held.with { mut m => std.mem.replace(mut m, .None) }
+    if held is .Some(h) {
+        if h.owner == o.id {
+            let layer = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(ui.Color.clear()) })
+            v.stack("float", ui.Box { h: .Fill, style: layer }) { mut v =>
+                let id = v.scope_id()
+                v.key(.Escape, ui.Mods {}, .Kit(.Shut))
+                v.key(.Tab, ui.Mods {}, .Kit(.Tab { back: false }))
+                v.key(.Tab, ui.Mods { shift: true }, .Kit(.Tab { back: true }))
+                v.rect("beside", ui.Box { h: .Fill })
+                k.note(v.last_id(), "", true)
+                v.on_input { move e =>
+                    match e.kind {
+                        .Down { .. } => .Send(.Kit(.Shut))
+                        .Wheel { .. } => .Send(.Kit(.Shut))
+                        _ => .Pass
+                    }
+                }
+                v.decorative()
+                match h.inside {
+                    .Menu { m, sends } => menu_card(k, mut v, o, m, sends)
+                }
+            }
+        }
+        k.hold_back(move h)
+    }
+}
+
+/// Where something of `w` by `h` points stands that hangs at an anchor.
+fn hang(size: ui.Size, at: ui.Rect, apart: f32, w: f32, h: f32, right: bool) -> (f32, f32) {
+    let x = if !right { if at.x + w > size.w - 8.0 { at.x + at.w - w } else { at.x } }
+        else if at.x + at.w - w < 8.0 { at.x }
+        else { std.num.min(at.x + at.w - w, size.w - 8.0 - w) }
+    let under = at.y + at.h + apart
+    let y = if under + h <= size.h - 8.0 { under } else { std.num.max(8.0, at.y - apart - h) }
+    (std.num.max(0.0, x), y)
+}
+
+/// The card of a menu or a popover at a place in the window, with its shadow.
+@inline
+fn float_card<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, x: f32, y: f32, w: f32, h: f32, body: |mut ui.View<buk.Msg<M>>| -> ()) {
+    let card = v.style(ui.Style {
+        overlay: true, blocks_input: true, bg: .Some(k.t.pop), radius: buk.RADIUS_FLOAT
+        shadow_blur: 30.0, shadow_dy: 10.0, shadow_alpha: k.t.shadow
+    })
+    let place = v.open_col("place", ui.Box { h: .Fill, pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 } })
+    let g = v.open_stack("card", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style: card })
+    body(mut v)
+    v.end(move g)
+    v.end(move place)
+}
+
+priv fn menu_card<M: std.Clone + std.Storable>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, o: buk.Open, m: buk.Menu, sends: Vec<M>) {
+    let inner: f32 = 0.0
+    for i in 0..m.rows.len() { inner = std.num.max(inner, row_wide(mut v, m, m.rows[i])) }
+    let w = std.num.max(224.0, std.num.min(m.most, inner + 12.0))
+    let all: f32 = 12.0
+    for i in 0..m.rows.len() { all += row_high(mut v, m, m.rows[i], w - 12.0) + if m.rows[i].gap { 6.0 } else { 0.0 } }
+    let h = std.num.min(k.size.h - 16.0, all)
+    let (x, y) = hang(k.size, o.at, o.apart, w, h, m.align_right)
+    float_card(k, mut v, x, y, w, h) { mut v =>
+        scroll(k, mut v, "rows", buk.Scroll { on: .Pop, pad: ui.Insets.all(6.0) }) { mut v =>
+            let on: i64 = -1
+            for i in 0..m.rows.len() {
+                if m.rows[i].gap { v.spacer("gap$i", .Fixed { pt: 1.0 }, .Fixed { pt: 6.0 }) }
+                if m.rows[i].heading {
+                    v.row("h$i", ui.Box { pad: ui.Insets { left: 10.0, top: 8.0, right: 10.0, bottom: 4.0 } }) { mut v =>
+                        words_cut(mut v, "text", m.rows[i].text, .Strong, buk.TEXT_LABEL, k.t.soft)
+                    }
+                } else if menu_row(k, mut v, m, i, w - 12.0, sends[i].clone()) { on = i.to_i64() }
+            }
+            let first = m.next(if m.can(m.start) { m.start } else { 0 }, 1)
+            if first >= 0 { k.first.with { mut f => f = v.scope_id().child("r$first") } }
+            k.row_now.with { mut r => r = on }
+        }
+    }
+}
+
+/// One row; whether the pointer or the focus of the keyboard is on it.
+priv fn menu_row<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, m: buk.Menu, i: u64, width: f32, move msg: M) -> bool {
+    let r = m.rows[i]
+    let t = k.t
+    let scope = v.scope_id()
+    let id = scope.child("r$i")
+    let on = !r.disabled && (v.hover_within(id) || k.ringed(id))
+    let dim: f32 = if r.disabled { t.dim(0.45) } else { 1.0 }
+    let style = v.style(ui.Style { bg: .Some(if on { t.pop_tone } else { t.pop_tone.with_alpha(0.0) }), radius: 9.0 })
+    let box = ui.Box { h: .Fixed { pt: row_high(mut v, m, r, width) }, gap: 11.0, align: .Center, style, pad: ui.Insets { left: 10.0, top: 5.0, right: 10.0, bottom: 5.0 } }
+    let name = if r.sub != "" { "${r.text}. ${r.sub}" } else { r.text.clone() }
+    let room = std.num.max(20.0, width - row_sides(mut v, m, r))
+    control_sends(k, mut v, "r$i", name, box, buk.Ways { tip: r.tip.clone(), enabled: !r.disabled, radius: 9.0, ring_offset: -4.0 }, .Pick(move msg)) { mut v =>
+        if r.picture is .Some(p) { row_picture(k, mut v, m, p) }
+        else if !(r.icon is .None) { icon(mut v, "icon", r.icon, 18.0, t.soft.scale_alpha(dim)) }
+        v.col("words", ui.Box {}) { mut v =>
+            words_cut(mut v, "text", r.text, .Strong, buk.TEXT_BODY, t.ink.scale_alpha(dim))
+            if r.sub != "" { lines(mut v, "sub", r.sub, .Text, buk.TEXT_LABEL, t.soft.scale_alpha(dim), room) }
+        }
+        if r.keys != "" { words(mut v, "keys", r.keys, .Text, buk.TEXT_LABEL, t.soft.scale_alpha(dim)) }
+        if r.checked { icon(mut v, "check", .Check, 18.0, t.soft) }
+    }
+    if r.checked { v.describe(ui.SELECTED, "") }
+    if !r.disabled {
+        let ways: [(ui.KeyIn, i64); 4] = [(.Up, m.next(i.to_i64() - 1, -1)), (.Down, m.next(i.to_i64() + 1, 1)), (.Home, m.next(0, 1)), (.End, m.next(m.rows.len().to_i64() - 1, -1))]
+        for n in 0u64..4 {
+            let (code, to) = ways[n]
+            v.on_key(code, ui.Mods {}, if to >= 0 { .Kit(.Focus { id: scope.child("r$to") }) } else { .Kit(.Nothing) })
+        }
+    }
+    on
+}
+
+priv fn row_picture<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, m: buk.Menu, p: ui.ImageId) {
+    let s = v.style(ui.Style { radius: 6.0, border_w: 1.0, border: .Some(k.t.edge) })
+    v.image_styled("picture", ui.Size { w: m.picture_w, h: m.picture_h }, p, s)
+    v.decorative()
+}
+/// After a frame: the focus goes into what has just opened, and what lost its owner closes.
+fn Kit.mind_open<M>(mut k: buk.Kit<M>, w: ui.Scene<buk.Msg<M>>) -> bool {
+    let .Some(o) = k.open else { return false }
+    if w.rect_of(o.id) is .None {
+        k.open = .None
+        k.row = -1
+        return true
+    }
+    if o.fresh {
+        let first = k.first.with { mut f => f }
+        if !first.is_none() && w.rect_of(first) is .Some(_) {
+            k.open = .Some(buk.Open { fresh: false, ..o })
+            k.wants = .Some(first)
+        }
+        return true
+    }
+    let row = k.row_now.with { mut r => r }
+    if row == k.row { return false }
+    k.row = row
+    true
+}
+
+/// What was taken out to be drawn, unless something newer is there.
+priv fn Kit.hold_back<M: std.Storable>(k: buk.Kit<M>, move h: buk.Held<M>) {
+    let newer = k.held.with { mut m => m is .Some(_) }
+    if !newer { k.hold(move h) }
+}
