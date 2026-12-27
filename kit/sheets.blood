@@ -144,7 +144,11 @@ pub fn chooser<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, c: buk.Ch
 priv fn Kit.follow<M>(k: buk.Kit<M>, area: ui.Id, to: i64, count: i64, high: f32) {
     let a = k.area(area, 8.0)
     // Not there yet, or again: it begins at its top.
-    let was = k.followed.with { mut m => m.insert(area, if a.there { to } else { -1 }) } ?? -1
+    let was = k.followed.with { mut m =>
+        let o = m.get_cloned(area) ?? -1
+        let _ = m.insert(area, if a.there { to } else { -1 })
+        o
+    }
     if a.there && to >= 0 && to < count && was != to {
         let down = to_row(a, to.to_f32() * high, high, 0.0)
         if down != a.down { k.row_at.with { mut r => r = .Some(buk.Slide { id: area, to: down, glide: false }) } }

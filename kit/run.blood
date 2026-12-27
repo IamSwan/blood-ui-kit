@@ -310,6 +310,8 @@ pub fn Kit.run_hearing<S, M: std.Clone + std.Storable>(
         if !alive { break }
         // Only input moves the clock of the window; messages and the theme of Windows can't wait for that.
         w.now_ns = std.num.max(w.now_ns, ui.WindowHost.now_ns())
+        // An app lays out in `turn` with the size of the window.
+        k.mind_size(mut w)
         let sink = ui.dispatch_prepare(mut w)
         k.again = false
         turn(mut s, mut k, mut sh, mut sink)
@@ -372,14 +374,18 @@ priv fn Kit.patience<M>(k: buk.Kit<M>, w: ui.Scene<buk.Msg<M>>) -> u64 {
     if due <= w.now_ns { 1 } else { (due - w.now_ns) / 1000000 + 1 }
 }
 
-/// After input: moves the focus where the kit or the app wants it, and minds the tooltip.
-pub fn Kit.settle<M: std.Clone + std.Storable>(mut k: buk.Kit<M>, mut w: ui.Scene<buk.Msg<M>>) {
+fn Kit.mind_size<M>(mut k: buk.Kit<M>, mut w: ui.Scene<buk.Msg<M>>) {
     let size = w.vp()
     if size.w != k.size.w || size.h != k.size.h {
         k.size = size
         k.t = buk.Tokens.of(k.t.theme, k.t.still, size.w, size.h)
         w.invalidate()
     }
+}
+
+/// After input: moves the focus where the kit or the app wants it, and minds the tooltip.
+pub fn Kit.settle<M: std.Clone + std.Storable>(mut k: buk.Kit<M>, mut w: ui.Scene<buk.Msg<M>>) {
+    k.mind_size(mut w)
     let changed = k.mind_screen(w)
     k.tabbed = false
     if k.mind_dyes(w) { changed = true }
