@@ -1,0 +1,100 @@
+/// The fonts of the kit: cuts of Hanken Grotesk with their weight and letter spacing built in, and the icons.
+namespace buk
+
+/// What the kit needs of the system and of its own C: an app provides it next to `ui.WindowHost`.
+pub extern service Host {
+    priv fn font(i: u32, mut out: [u8]) -> u64 = "buk_font"
+}
+
+/// One of the fonts of the kit.
+@derive(Copy, Eq, Show)
+pub enum Cut {
+    Text
+    Strong
+    Title
+    H1
+    H2
+    H3
+    Bold
+    Brand
+    Icon17
+    Icon20
+    Icon24
+    Icon28
+}
+
+const CUT_NAMES: [str; 12] = ["text", "strong", "title", "h1", "h2", "h3", "bold", "brand", "icon17", "icon20", "icon24", "icon28"]
+
+/// The face number a cut has in every window of the kit.
+@budget(max_heap_allocs: 0)
+pub fn Cut.face(c: buk.Cut) -> u8 {
+    ui.FACE_USER + match c {
+        .Text => 0u8
+        .Strong => 1u8
+        .Title => 2u8
+        .H1 => 3u8
+        .H2 => 4u8
+        .H3 => 5u8
+        .Bold => 6u8
+        .Brand => 7u8
+        .Icon17 => 8u8
+        .Icon20 => 9u8
+        .Icon24 => 10u8
+        .Icon28 => 11u8
+    }
+}
+
+/// Font `cut` at `size` points.
+@budget(max_heap_allocs: 0)
+pub fn font(cut: buk.Cut, size: f32) -> ui.Font {
+    ui.Font { face: cut.face(), size_pt: size, explicit_face: true }
+}
+
+@overflow(wrap)
+priv fn mix(h: u64, bytes: [u8]) -> u64 {
+    let x = h
+    for b in bytes { x = (x ^ b.to_u64()) * 1099511628211u64 }
+    x
+}
+
+/// Where the fonts are written: a folder of the user, never one that needs rights.
+priv fn font_root() -> str needs { std.sys.Env } {
+    if std.sys.Env.var_non_empty("LOCALAPPDATA") is .Some(dir) { return "$dir\\blood-ui-kit\\fonts" }
+    if std.sys.Env.var_non_empty("XDG_CACHE_HOME") is .Some(dir) { return "$dir/blood-ui-kit/fonts" }
+    if std.sys.Env.var_non_empty("HOME") is .Some(dir) { return "$dir/.cache/blood-ui-kit/fonts" }
+    "fonts"
+}
+
+/// Writes the fonts of the kit to a folder of the user, unless they are there, and names them. The system reads fonts
+/// from files only. Give the result to `Runner.set_fonts` before the first window opens. A folder can hold the fonts of
+/// several versions: its name comes from what is in them.
+pub fn fonts() -> ui.app.FontSet needs { buk.Host, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let set = ui.app.FontSet.new()
+    let files = font_files()?
+    for i in 0..files.len() { set.add(ui.FACE_USER + i.to_u8(), files[i]) }
+    set
+}
+
+/// The paths of the fonts, in the order of `Cut`.
+pub fn font_files() -> Vec<str> needs { buk.Host, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let files: Vec<Vec<u8>> = []
+    let sum = 14695981039346656037u64
+    for i in 0..CUT_NAMES.len() {
+        let none: [u8; 0] = []
+        let len = Host.font(i.to_u32(), mut none)
+        let bytes = Vec.filled<u8>(len, 0)
+        let _ = Host.font(i.to_u32(), mut bytes)
+        sum = mix(sum, bytes)
+        files.push(move bytes)
+    }
+    let dir = std.path.join(font_root(), "$sum")
+    std.sys.Fs.make_dir_all(dir)?
+    let out: Vec<str> = []
+    for i in 0..CUT_NAMES.len() {
+        let path = std.path.join(dir, "${CUT_NAMES[i]}.ttf")
+        let there = try { std.sys.Fs.lstat(path)?.len == files[i].len() } catch { std.sys.IoError { .. } => false }
+        if !there { std.sys.Fs.write_atomic(path, files[i])? }
+        out.push(move path)
+    }
+    out
+}

@@ -1,0 +1,16 @@
+/// `buk`: the widgets, the shell of a window and the design tokens of blood-ui-kit.
+Package {
+    name: "buk"
+    version: "0.1.0"
+    deps: [
+        Dep { name: "motion", source: .Blood },
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] },
+        Dep { name: "ui.app", source: .Blood, allow_ffi: true },
+        Dep { name: "ui.tokens", source: .Blood },
+    ]
+    ffi: .Some { value: Ffi {
+        symbols: ["buk_*", "blood_win_*", "ui_win_hwnd_for_host"]
+        common: Link { c_sources: ["native/assets.c"], c_flags: ["-std=c23"] }
+        windows: Link { libs: ["user32"] }
+    } }
+}

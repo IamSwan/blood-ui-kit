@@ -1,0 +1,82 @@
+/// The state of a window of the kit, and the messages between it, the widgets and the app.
+namespace buk
+
+/// What a widget sends: a message of the app, or something the kit does by itself.
+@derive(Copy)
+pub enum Msg<M> {
+    App(M)
+    Kit(buk.Event)
+}
+
+/// What the kit does by itself. Apps never see these.
+@derive(Copy, Eq)
+pub enum Event {
+    Nothing
+    /// Tab, or Shift and Tab.
+    Tab { back: bool }
+    /// The focus goes to this control, by a key.
+    Focus { id: ui.Id }
+}
+
+/// What the kit knows about a control beside what the engine keeps: `draw` tells it.
+struct Note {
+    tip: str = ""
+    /// Tab passes it: the other items of its row have the one stop.
+    skip: bool = false
+}
+
+/// A tooltip on show.
+struct Tip {
+    text: str
+    x: f32
+    y: f32
+}
+
+/// The state of the kit in one window. `draw` gets it to read, `update` to change.
+pub linear struct Kit {
+    pub t: buk.Tokens
+    pub size: ui.Size
+    /// The control with the focus, and whether a key moved it there: only then it has a ring.
+    pub focus: ui.Id = ui.NO_KEY
+    pub by_key: bool = false
+    /// Its size: the ring goes around it.
+    focus_w: f32 = 0.0
+    focus_h: f32 = 0.0
+    tip: Option<buk.Tip> = .None
+    /// The control under the pointer, where the pointer rests and when that is long enough for a tooltip.
+    over: ui.Id = ui.NO_KEY
+    rest_x: f32 = 0.0
+    rest_y: f32 = 0.0
+    rest_due: u64 = 0
+    tab: Option<bool> = .None
+    wants: Option<ui.Id> = .None
+    notes: std.sync.Mutex<Map<ui.Id, buk.Note>>
+}
+
+/// The state of a window of `width` by `height` points before its first frame.
+pub fn Kit.new(dark: bool, still: bool, width: f32, height: f32) -> buk.Kit {
+    buk.Kit {
+        t: buk.Tokens.new(dark, still, width, height)
+        size: ui.Size { w: width, h: height }
+        notes: std.sync.Mutex.new(Map.new<ui.Id, buk.Note>())
+    }
+}
+
+pub fn Kit.close(move k: buk.Kit) {
+    let buk.Kit { notes, .. } = move k
+    let _ = std.sync.Mutex.into_inner(move notes)
+}
+
+/// Whether `id` shows its focus ring.
+@budget(max_heap_allocs: 0)
+pub fn Kit.ringed(k: buk.Kit, id: ui.Id) -> bool { k.by_key && k.focus == id }
+
+/// Remembers what `draw` says about a control. A frame may be drawn in parts, so nothing is forgotten here.
+fn Kit.note(k: buk.Kit, id: ui.Id, tip: str, skip: bool) {
+    k.notes.with { mut m =>
+        if m.get_view(id) is .Some(n) {
+            if n.skip == skip && n.tip == tip { return }
+        } else if !skip && tip == "" { return }
+        let _ = m.insert(id, buk.Note { tip: tip.clone(), skip })
+    }
+}

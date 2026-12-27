@@ -1,0 +1,68 @@
+/// Buttons.
+namespace buk
+
+/// `Main` is the one thing to do here: at most one per head or dialog. `Quiet` has no fill.
+@derive(Copy, Eq)
+pub enum Kind { Plain, Main, Quiet }
+
+/// A button of 40 points, `small` 32. With an icon and no text it is square; give it a `tip` then, which is its name.
+pub struct Button {
+    text: str = ""
+    icon: buk.Icon = .None
+    /// An icon after the text: a chevron for a menu.
+    icon_after: buk.Icon = .None
+    kind: buk.Kind = .Plain
+    small: bool = false
+    on: buk.Ground = .Page
+    /// Its menu is open: it stays as under the pointer.
+    open: bool = false
+    /// Text of a quiet button that is not second-level: those in the bar.
+    strong: bool = false
+    /// It lies on `tone`: one step lighter than that.
+    lifted: bool = false
+    tip: str = ""
+    disabled: bool = false
+}
+
+pub fn button<M>(k: buk.Kit, mut v: ui.View<buk.Msg<M>>, key: str, b: buk.Button, move msg: M) {
+    let t = k.t
+    let square = b.text == ""
+    let quiet = b.kind is .Quiet
+    let low = b.small || (quiet && !square)
+    let h: f32 = if low { 32.0 } else { 40.0 }
+    let side: f32 = if square { (h - 18.0) / 2.0 } else if quiet { 10.0 } else if low { 13.0 } else { 18.0 }
+    let lit = lit(mut v, key, !b.disabled, b.open)
+    let (rest, over) = match b.kind {
+        .Main => (t.ink, t.ink.with_alpha(0.86))
+        .Quiet => {
+            let to = match b.on { .Page => t.tone, .Sheet => t.tone_2, .Pop => t.pop_tone }
+            (to.with_alpha(0.0), to)
+        }
+        .Plain => if b.on is .Pop { (t.pop_tone, t.tone_2) } else if b.lifted { (t.tone_2, t.page) } else { (t.tone, t.tone_2) }
+    }
+    let ink = match b.kind {
+        .Main => t.on_ink
+        .Quiet => if b.strong { t.ink } else { t.soft.mix_srgb(t.ink, lit) }
+        .Plain => t.ink
+    }
+    let radius: f32 = if low { buk.RADIUS_CONTROL } else { buk.RADIUS_CARD }
+    let style = v.style(ui.Style {
+        bg: .Some(rest.mix_srgb(over, lit))
+        radius
+        opacity: if b.disabled { 0.45 } else { 1.0 }
+    })
+    let right = if b.icon_after is .None || square { side } else { side - 2.0 }
+    let name = if square { b.tip } else { b.text }
+    let box = ui.Box {
+        w: .Hug, h: .Fixed { pt: h }, min_w: h, gap: 8.0, align: .Center, justify: .Center, style
+        pad: ui.Insets { left: side, top: 0.0, right, bottom: 0.0 }
+    }
+    control(k, mut v, key, name, box, buk.Ways { tip: b.tip.clone(), enabled: !b.disabled, meant: b.open, radius }, move msg) { mut v =>
+        icon(mut v, "icon", b.icon, 18.0, ink)
+        if !square {
+            let cut: buk.Cut = if quiet && !b.strong { .Strong } else { .Title }
+            words(mut v, "text", b.text, cut, if low { buk.TEXT_SMALL } else { buk.TEXT_BODY }, ink)
+        }
+        icon(mut v, "after", b.icon_after, 18.0, ink)
+    }
+}

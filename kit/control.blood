@@ -1,0 +1,68 @@
+/// What every control has in common: pointer, Enter and Space, focus with its ring, tooltip.
+namespace buk
+
+/// What a control lies on. Its fill under the pointer is one step lighter than that.
+@derive(Copy, Eq)
+pub enum Ground { Page, Sheet, Pop }
+
+/// How a control behaves beside its look.
+pub struct Ways {
+    /// Shown after a moment under the pointer. Icons, cut names and disabled controls have one.
+    tip: str = ""
+    enabled: bool = true
+    /// Tab passes it: another item of its row has the one stop.
+    skip: bool = false
+    /// Its menu is open: it stays as under the pointer, with its ring.
+    meant: bool = false
+    radius: f32 = buk.RADIUS_CONTROL
+    ring_offset: f32 = buk.FOCUS_OFFSET
+    ring_tint: Option<ui.Color> = .None
+}
+
+/// Whether the pointer is on the control `key` that is about to be declared, moving between 0 and 1.
+pub fn lit<M>(mut v: ui.View<buk.Msg<M>>, key: str, enabled: bool, held: bool) -> f32 {
+    let id = v.scope_id().child(key)
+    let on = enabled && (held || v.hover_within(id))
+    v.spring(key, if on { 1.0 } else { 0.0 }, buk.FAST)
+}
+
+/// The ring around the group that is open: `offset` off its edge, inside it when that is negative. Call it before the
+/// first child.
+pub fn ring<M>(k: buk.Kit, mut v: ui.View<buk.Msg<M>>, id: ui.Id, radius: f32, offset: f32, tint: ui.Color) {
+    if !k.ringed(id) { return }
+    let by = offset + buk.FOCUS_WIDTH
+    let _ = v.paint_rect(ui.PaintRect {
+        at: ui.Rect { x: -by, y: -by, w: k.focus_w + 2.0 * by, h: k.focus_h + 2.0 * by }
+        fill: ui.Color.clear()
+        radius: std.num.max(0.0, radius + by)
+        border_w: buk.FOCUS_WIDTH
+        border_color: tint
+    })
+}
+
+/// A control: a row with what `body` declares in it, that sends `msg` for a click, Enter and Space.
+@inline
+pub fn control<M>(
+    k: buk.Kit,
+    mut v: ui.View<buk.Msg<M>>,
+    key: str,
+    name: str,
+    b: ui.Box,
+    ways: buk.Ways,
+    move msg: M,
+    body: |mut ui.View<buk.Msg<M>>| -> (),
+) {
+    let g = v.open_row(key, b)
+    let id = v.last_id()
+    k.note(id, ways.tip, ways.skip || !ways.enabled)
+    if ways.enabled { v.on_click(.App(move msg)) }
+    v.describe_click_label(name)
+    ring(k, mut v, id, ways.radius, ways.ring_offset, ways.ring_tint ?? k.t.ink)
+    body(mut v)
+    v.end(move g)
+    if !ways.enabled {
+        v.describe(ui.DISABLED, "")
+        // Only for its tooltip: a disabled control says why it is so.
+        if ways.tip != "" { v.on_input { move _ => .Pass } }
+    }
+}

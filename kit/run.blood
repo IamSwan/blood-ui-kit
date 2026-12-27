@@ -1,0 +1,233 @@
+/// The loop of a window: input, what the kit does by itself, the frame.
+namespace buk
+
+/// How long the pointer rests on a control before its tooltip shows, and how far below the pointer that is.
+const TIP_DELAY_NS: u64 = 500000000
+const TIP_BELOW: f32 = 8.0
+
+/// Everything of a window: the page of the app under what floats over it.
+fn whole<S, M: std.Clone + std.Storable>(
+    s: S,
+    k: buk.Kit,
+    mut v: ui.View<buk.Msg<M>>,
+    draw: |S, buk.Kit, mut ui.View<buk.Msg<M>>| -> () from { draw },
+) {
+    let page = v.style(ui.Style { bg: .Some(k.t.page) })
+    v.stack("buk", ui.Box { h: .Fill, style: page }) { mut v =>
+        v.key(.Tab, ui.Mods {}, .Kit(.Tab { back: false }))
+        v.key(.Tab, ui.Mods { shift: true }, .Kit(.Tab { back: true }))
+        draw(s, k, mut v)
+        // The engine draws a focus ring of its own, except when a node says it stands for the control. The kit draws
+        // its ring itself, so that node is nowhere.
+        if !k.focus.is_none() {
+            let none = v.style(ui.Style { focus_for: k.focus })
+            v.spacer_styled("no-ring", .Fixed { pt: 0.0 }, .Fixed { pt: 0.0 }, none)
+        }
+        tip(k, mut v)
+    }
+}
+
+/// What the kit does with a message of its own.
+priv fn Kit.take(mut k: buk.Kit, e: buk.Event) {
+    match e {
+        .Nothing => ()
+        .Tab { back } => { k.tab = .Some(back) }
+        .Focus { id } => {
+            k.by_key = true
+            k.wants = .Some(id)
+        }
+    }
+}
+
+/// Gives a message to the kit or to the app.
+fn answer<S, M: std.Clone + std.Storable>(
+    mut s: S,
+    mut k: buk.Kit,
+    mut w: ui.Scene<buk.Msg<M>>,
+    move msg: buk.Msg<M>,
+    update: |mut S, mut buk.Kit, move M, mut ui.Cmds<buk.Msg<M>>| -> () from { update },
+) {
+    let sink = ui.dispatch_prepare(mut w)
+    match move msg {
+        .App(m) => update(mut s, mut k, move m, mut sink)
+        .Kit(e) => k.take(e)
+    }
+    ui.dispatch_commit(mut w, move sink)
+}
+
+/// Feeds one input to the window without a system, as tests do.
+@inline
+pub fn feed<S, M: std.Clone + std.Storable>(
+    mut w: ui.Scene<buk.Msg<M>>,
+    mut s: S,
+    mut k: buk.Kit,
+    input: ui.Input,
+    draw: |S, buk.Kit, mut ui.View<buk.Msg<M>>| -> () from { draw },
+    update: |mut S, mut buk.Kit, move M, mut ui.Cmds<buk.Msg<M>>| -> () from { update },
+) {
+    let (drv, pump) = ui.engine.InputDriver.begin_input(mut w, input, 0)
+    loop {
+        match move pump {
+            .Done => break
+            .Draw => {
+                whole(s, k, mut w.draft, draw)
+                pump = drv.after_draw(mut w)
+            }
+            .On { msg } => {
+                answer(mut s, mut k, mut w, move msg, update)
+                pump = .Draw
+            }
+        }
+    }
+    k.settle(mut w)
+}
+
+/// Runs a window until it closes.
+@inline
+pub fn Kit.run<S, M: std.Clone + std.Storable>(
+    mut k: buk.Kit,
+    mut sh: ui.Window,
+    mut w: ui.Scene<buk.Msg<M>>,
+    mut s: S,
+    draw: |S, buk.Kit, mut ui.View<buk.Msg<M>>| -> () from { draw },
+    update: |mut S, mut buk.Kit, move M, mut ui.Cmds<buk.Msg<M>>| -> () from { update },
+) needs { ui.WindowHost } {
+    let none = ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 }
+    let events = [none; 32]
+    let wait: u64 = 0
+    while !w.quit {
+        let n = sh.poll_window(wait, mut events, mut w, ui.OutlineText {})
+        let alive = true
+        for i in 0..n {
+            let (drv, pump) = ui.engine.RouteDriver.begin_step(mut sh, events[i], mut w)
+            loop {
+                match move pump {
+                    .Done => break
+                    .Draw => {
+                        whole(s, k, mut w.draft, draw)
+                        let (d, p) = ui.engine.RouteDriver.after_step_draw(move drv, mut sh, mut w)
+                        drv = move d
+                        pump = move p
+                    }
+                    .On { msg } => {
+                        answer(mut s, mut k, mut w, move msg, update)
+                        pump = .Draw
+                    }
+                }
+            }
+            if !drv.alive() { alive = false }
+            if !alive { break }
+        }
+        if !alive { break }
+        k.settle(mut w)
+        let kind = w.step_host_with(s, mut sh) { s, mut v => whole(s, k, mut v, draw) }
+        let _ = sh.present(mut w, kind, w.wants_frame())
+        wait = k.patience(w)
+    }
+}
+
+/// How long the loop may sleep, in milliseconds.
+priv fn Kit.patience<M>(k: buk.Kit, w: ui.Scene<buk.Msg<M>>) -> u64 {
+    if w.wants_frame_now() { return 16 }
+    let due: u64 = w.now_ns + 1000000000
+    if w.next_deadline_ns() is .Some(t) { due = std.num.min(due, t) }
+    if k.rest_due > 0 { due = std.num.min(due, k.rest_due) }
+    if due <= w.now_ns { 1 } else { (due - w.now_ns) / 1000000 + 1 }
+}
+
+/// After input: moves the focus where the kit or the app wants it, and minds the tooltip.
+pub fn Kit.settle<M>(mut k: buk.Kit, mut w: ui.Scene<buk.Msg<M>>) {
+    let changed = false
+    if k.tab is .Some(back) {
+        k.tab = .None
+        k.by_key = true
+        let to = k.next_stop(mut w, back)
+        k.focus_to(mut w, to)
+        changed = true
+    }
+    if k.wants is .Some(id) {
+        k.wants = .None
+        k.focus_to(mut w, id)
+        changed = true
+    }
+    if w.eph.pointer_focus && k.by_key {
+        k.by_key = false
+        changed = true
+    }
+    let at = w.focused()
+    let box = w.rect_of(at) ?? ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+    if at != k.focus || box.w != k.focus_w || box.h != k.focus_h {
+        k.focus = at
+        k.focus_w = box.w
+        k.focus_h = box.h
+        changed = true
+    }
+    if k.mind_tip(w) { changed = true }
+    if changed { w.invalidate() }
+}
+
+priv fn Kit.focus_to<M>(k: buk.Kit, mut w: ui.Scene<buk.Msg<M>>, id: ui.Id) {
+    let _ = ui.focus_button(mut w.eph, id)
+    let _ = ui.engine.place_field_focus(mut w, id)
+}
+
+/// The control Tab goes to: a row of chips or cards is one stop, so its other items are passed.
+priv fn Kit.next_stop<M>(k: buk.Kit, mut w: ui.Scene<buk.Msg<M>>, back: bool) -> ui.Id {
+    let start = w.eph.focus
+    let to = start
+    for _ in 0..1000 {
+        to = ui.tab_focus(w, back)
+        if to.is_none() || to == start { break }
+        let skip = k.notes.with { mut m => if m.get_view(to) is .Some(n) { n.skip } else { false } }
+        if !skip { break }
+        w.eph.focus = to
+    }
+    w.eph.focus = start
+    to
+}
+
+/// A tooltip shows once the pointer has rested on a control, where the pointer is, and goes when it leaves.
+priv fn Kit.mind_tip<M>(mut k: buk.Kit, w: ui.Scene<buk.Msg<M>>) -> bool {
+    let over = w.hovered()
+    let (x, y) = (w.eph.pointer_x, w.eph.pointer_y)
+    if over != k.over {
+        k.over = over
+        k.rest_due = if over.is_none() { 0 } else { w.now_ns + TIP_DELAY_NS }
+        k.rest_x = x
+        k.rest_y = y
+        let had = k.tip is .Some(_)
+        k.tip = .None
+        return had
+    }
+    if over.is_none() || k.tip is .Some(_) { return false }
+    if x != k.rest_x || y != k.rest_y {
+        k.rest_x = x
+        k.rest_y = y
+        k.rest_due = w.now_ns + TIP_DELAY_NS
+        return false
+    }
+    if k.rest_due == 0 || w.now_ns < k.rest_due { return false }
+    k.rest_due = 0
+    let text = k.notes.with { mut m => if m.get_view(over) is .Some(n) { n.tip.clone() } else { "" } }
+    if text == "" { return false }
+    k.tip = .Some(buk.Tip { text: move text, x, y: y + TIP_BELOW })
+    true
+}
+
+priv fn tip<M>(k: buk.Kit, mut v: ui.View<buk.Msg<M>>) {
+    if k.tip is .Some(t) {
+        let font = buk.font(.Strong, buk.TEXT_LABEL)
+        let w = v.measure_text(t.text, font) + 20.0
+        let h: f32 = 29.0
+        let x = std.num.max(0.0, std.num.min(t.x, k.size.w - w))
+        let y = std.num.max(0.0, std.num.min(t.y, k.size.h - h))
+        let over = v.style(ui.Style { overlay: true, blocks_input: false })
+        let card = v.style(ui.Style { bg: .Some(k.t.ink), radius: buk.RADIUS_CONTROL })
+        let words = v.style(ui.Style { color: .Some(k.t.on_ink), font })
+        v.col("tip", ui.Box { h: .Fill, style: over, pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 } }) { mut v =>
+            v.row("card", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, align: .Center, justify: .Center, style: card }) { mut v =>
+                v.text("text", t.text, words)
+            }
+        }
+    }
+}

@@ -1,0 +1,186 @@
+/// Text and icons.
+namespace buk
+
+/// Text on one line, as wide as it is.
+pub fn words<M>(mut v: ui.View<buk.Msg<M>>, key: str, text: str, cut: buk.Cut, size: f32, color: ui.Color) {
+    let s = v.style(ui.Style { color: .Some(color), font: buk.font(cut, size) })
+    v.text_box(key, text, .Hug, .Hug, s)
+}
+
+/// Text on one line that takes the width it gets and is cut with dots.
+pub fn words_cut<M>(mut v: ui.View<buk.Msg<M>>, key: str, text: str, cut: buk.Cut, size: f32, color: ui.Color) {
+    let s = v.style(ui.Style { color: .Some(color), font: buk.font(cut, size) })
+    v.text_box(key, text, .Fill, .Fixed { pt: line(size) }, s)
+}
+
+/// Text that breaks into lines at the width it gets.
+pub fn words_wrap<M>(mut v: ui.View<buk.Msg<M>>, key: str, text: str, cut: buk.Cut, size: f32, color: ui.Color) {
+    let s = v.style(ui.Style { color: .Some(color), font: buk.font(cut, size) })
+    v.text_box(key, text, .Fill, .Hug, s)
+}
+
+/// How high a line of text is.
+@inline
+fn line(size: f32) -> f32 { std.f32.ceil(size * 1.303) }
+
+/// Name of the page, or of what is open.
+pub fn h1<M>(k: buk.Kit, mut v: ui.View<buk.Msg<M>>, key: str, text: str) {
+    words_cut(mut v, key, text, .H1, k.t.text_h1, k.t.ink)
+    v.describe_heading()
+}
+
+/// Title of a dialog or an empty state.
+pub fn h2<M>(k: buk.Kit, mut v: ui.View<buk.Msg<M>>, key: str, text: str) {
+    words(mut v, key, text, .H2, buk.TEXT_H2, k.t.ink)
+    v.describe_heading()
+}
+
+/// A group of rows or cards on a page.
+pub fn group_title<M>(k: buk.Kit, mut v: ui.View<buk.Msg<M>>, key: str, text: str) {
+    words(mut v, key, text, .H2, buk.TEXT_GROUP, k.t.ink)
+    v.describe_heading()
+}
+
+/// Title of a dock, name on a large card.
+pub fn h3<M>(k: buk.Kit, mut v: ui.View<buk.Msg<M>>, key: str, text: str) {
+    words(mut v, key, text, .H3, buk.TEXT_H3, k.t.ink)
+    v.describe_heading()
+}
+
+/// The body text.
+pub fn body<M>(k: buk.Kit, mut v: ui.View<buk.Msg<M>>, key: str, text: str) {
+    words(mut v, key, text, .Text, buk.TEXT_BODY, k.t.ink)
+}
+
+/// Second-level text: sentences under a title, values.
+pub fn soft<M>(k: buk.Kit, mut v: ui.View<buk.Msg<M>>, key: str, text: str) {
+    words(mut v, key, text, .Text, buk.TEXT_BODY, k.t.soft)
+}
+
+/// Names of groups and facts, lines of help.
+pub fn label<M>(k: buk.Kit, mut v: ui.View<buk.Msg<M>>, key: str, text: str) {
+    words(mut v, key, text, .Text, buk.TEXT_LABEL, k.t.soft)
+}
+
+/// The icons of the kit, in the order of tools/icons.txt.
+@derive(Copy, Eq, Show, Hash)
+pub enum Icon {
+    None
+    Sliders
+    Gear
+    Info
+    Check
+    CheckCircle
+    Alert
+    Help
+    Download
+    Close
+    Brush
+    Select
+    Fill
+    Pipette
+    Eraser
+    ChevronDown
+    Layers
+    Mix
+    Eye
+    EyeOff
+    Up
+    Down
+    Left
+    Right
+    ChevronRight
+    Plus
+    Copy
+    Edit
+    Undo
+    Trash
+    Upload
+    Play
+    Pause
+    Presets
+    Search
+    LinkOut
+    Bookmark
+    Dots
+    Minimise
+    Maximise
+    Restore
+    Clock
+    /// A character of a font the app registered as a face of its own, for icons the kit lacks.
+    Own { face: u8, code: u32 }
+}
+
+/// The character of an icon in the icon fonts.
+priv fn Icon.code(i: buk.Icon) -> u32 {
+    match i {
+        .None => 0
+        .Own { code, .. } => code
+        .Sliders => 0xE000
+        .Gear => 0xE001
+        .Info => 0xE002
+        .Check => 0xE003
+        .CheckCircle => 0xE004
+        .Alert => 0xE005
+        .Help => 0xE006
+        .Download => 0xE007
+        .Close => 0xE008
+        .Brush => 0xE009
+        .Select => 0xE00A
+        .Fill => 0xE00B
+        .Pipette => 0xE00C
+        .Eraser => 0xE00D
+        .ChevronDown => 0xE00E
+        .Layers => 0xE00F
+        .Mix => 0xE010
+        .Eye => 0xE011
+        .EyeOff => 0xE012
+        .Up => 0xE013
+        .Down => 0xE014
+        .Left => 0xE015
+        .Right => 0xE016
+        .ChevronRight => 0xE017
+        .Plus => 0xE018
+        .Copy => 0xE019
+        .Edit => 0xE01A
+        .Undo => 0xE01B
+        .Trash => 0xE01C
+        .Upload => 0xE01D
+        .Play => 0xE01E
+        .Pause => 0xE01F
+        .Presets => 0xE020
+        .Search => 0xE021
+        .LinkOut => 0xE022
+        .Bookmark => 0xE023
+        .Dots => 0xE024
+        .Minimise => 0xE025
+        .Maximise => 0xE026
+        .Restore => 0xE027
+        .Clock => 0xE028
+    }
+}
+
+/// How thick the lines of an icon are, in points of a 24 grid.
+@derive(Copy, Eq)
+pub enum Stroke {
+    /// 1.7, the normal one.
+    Normal
+    /// 2: marks, chips.
+    Mark
+    /// 2.4: checks in circles.
+    Check
+    /// 2.8: the box of a pick list.
+    Box
+}
+
+/// An icon, `size` points wide and high. It says nothing to assistive technology: what it stands in does.
+pub fn icon<M>(mut v: ui.View<buk.Msg<M>>, key: str, i: buk.Icon, size: f32, color: ui.Color, stroke: buk.Stroke = .Normal) {
+    if i is .None { return }
+    let cut: buk.Cut = match stroke { .Normal => .Icon17, .Mark => .Icon20, .Check => .Icon24, .Box => .Icon28 }
+    let font = buk.font(cut, size)
+    if i is .Own { face, .. } { font.face = face }
+    font.align = .Center
+    let s = v.style(ui.Style { color: .Some(color), font })
+    v.text_box(key, std.text.from_scalar(i.code()), .Fixed { pt: size }, .Fixed { pt: size }, s)
+    v.decorative()
+}
