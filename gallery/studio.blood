@@ -46,6 +46,7 @@ const SCREENS: [str; 6] = ["sheet", "stage", "page", "settings", "text", "lists"
 
 /// The pictures of every screen, those the README shows among them.
 fn shots(dir: str, only: str) -> u8 needs { ui.WindowHost, buk.Host, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(dir)?
     for dark in [true, false] {
         let theme = if dark { "dark" } else { "light" }
         if only == "" || only == "widgets" {

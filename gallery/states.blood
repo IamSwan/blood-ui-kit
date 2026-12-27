@@ -5,6 +5,7 @@ priv fn dye_at(i: u64) -> (f32, f32) { (58.0 + 164.0 * i.to_f32(), 1277.0) }
 priv fn long_at(i: u64) -> (f32, f32) { (64.0 + 54.0 * (i % 19).to_f32(), 1447.0 + 52.0 * (i / 19).to_f32()) }
 
 fn states(dir: str, only: str) needs { ui.WindowHost, buk.Host, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(dir)?
     for dark in [true, false] {
         let theme = if dark { "dark" } else { "light" }
         if only == "" || only == "entry" { entry_states(dir, theme, dark)? }
