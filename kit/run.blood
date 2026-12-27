@@ -214,8 +214,14 @@ fn Kit.tell_late<S, M: std.Clone + std.Storable>(
 ) {
     loop {
         let all = k.late.with { mut l => std.mem.replace(mut l, Vec.new<M>()) }
-        if all.len() == 0 { break }
         for i in 0..all.len() { answer(mut s, mut k, mut w, .App(all[i].clone()), update) }
+        // What the app asked for in `turn` or just now. Input runs this by itself.
+        let sent = false
+        while ui.pop_next_send(mut w, 0) is .Some(msg) {
+            answer(mut s, mut k, mut w, move msg, update)
+            sent = true
+        }
+        if all.len() == 0 && !sent { break }
         w.invalidate()
     }
 }

@@ -1,0 +1,20 @@
+/// The smallest app of the kit. Copy this folder to start an app.
+Package {
+    name: "app"
+    version: "0.1.0"
+    entry: "app.main"
+    windows: Windows {
+        // For the file, the window, the taskbar and the tray. Put the picture of the app here.
+        icon: "app.ico"
+        product: "My app"
+        description: "My app"
+    }
+    // No console window behind the app.
+    ffi: .Some { value: Ffi { windows: Link { ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"] } } }
+    deps: [
+        Dep { name: "buk", allow_ffi: true },
+        Dep { name: "buk.desktop", allow_ffi: true },
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] },
+        Dep { name: "ui.tokens", source: .Blood },
+    ]
+}

@@ -132,8 +132,8 @@ test "the command line keeps its arguments apart" {
 fn refused(id: str) -> bool needs { Sys } {
     try {
         match move acquire(id)? {
-            .First { guard } => guard.close()
-            .AlreadyRunning => ()
+            .Some(guard) => guard.close()
+            .None => ()
         }
         false
     } catch { Error { .. } => true }
@@ -142,11 +142,11 @@ fn refused(id: str) -> bool needs { Sys } {
 /// Whether `id` is free, and gives it back at once.
 fn free(id: str, signal: bool) -> bool needs { Sys } fails { Error } {
     match move (if signal { acquire_with_signal(id)? } else { acquire(id)? }) {
-        .First { guard } => {
+        .Some(guard) => {
             guard.close()
             true
         }
-        .AlreadyRunning => false
+        .None => false
     }
 }
 
@@ -154,7 +154,7 @@ test "the lock is taken until the guard is closed, and a launch is heard once" {
     provide { Sys, std.sys.Threads.Live } {
         let id = "buk-desktop-test-lock-${Sys.process()}"
         match move acquire_with_signal(id)? {
-            .First { guard } => {
+            .Some(guard) => {
                 let quiet = guard.launched()
                 let second = free(id, true) ?? true
                 let heard = guard.launched()
@@ -171,7 +171,7 @@ test "the lock is taken until the guard is closed, and a launch is heard once" {
                 guard.close()
                 assert !quiet && !second && heard && !again && ears && !third && late && !plain
             }
-            .AlreadyRunning => { assert false }
+            .None => { assert false }
         }
         assert free(id, false)?
         assert refused("") && refused("a\\b") && refused("a\0b") && refused("a.launched")
