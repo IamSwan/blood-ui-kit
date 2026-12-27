@@ -46,7 +46,7 @@ fn settings(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
         buk.head(k, mut v, buk.Head { page: true, title: "Settings", sub: "Every change applies at once." }) { mut _v => () }
         buk.page_body(k, mut v, "body", buk.Page { most: 560.0 }) { mut v =>
             buk.setting_group(k, mut v, "app", "App") { mut v =>
-                buk.setting(k, mut v, "theme", buk.Setting { title: "Theme", text: "System follows Windows." }) { mut v =>
+                buk.setting(k, mut v, "theme", buk.Setting { title: "Theme", text: if std.os.target_os() == 2 { "System follows Windows." } else { "System follows your computer." } }) { mut v =>
                     buk.segments(k, mut v, "choice", buk.Segments { name: "Theme", current: s.theme }, [buk.Choice { text: "System" }, buk.Choice { text: "Light" }, buk.Choice { text: "Dark" }], { i => .Theme { i } })
                 }
                 if s.entry is .Some(_) {

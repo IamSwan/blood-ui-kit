@@ -1,0 +1,38 @@
+#!/bin/sh
+# Uses the template like a person does: opens it, turns it light with two clicks, and closes it by its window.
+# It needs a screen that shows nothing else, so it is for a build machine: the pointer moves for real.
+#   tools/unix-window.sh <folder for the pictures>
+set -e
+shots=$1
+mkdir -p "$shots"
+./out/app &
+app=$!
+trap 'kill $app 2>/dev/null || true' EXIT
+sleep 6
+if [ "$(uname -s)" = Darwin ]; then
+    swiftc -o out/window tools/window.swift
+    out/window $app || true
+    screencapture -x "$shots/1-home.png"
+    out/window $app click 222 26; sleep 1
+    screencapture -x "$shots/2-settings.png"
+    out/window $app click 510 212; sleep 1
+    screencapture -x "$shots/3-light.png"
+    pixel=$(out/window $app pixel "$shots/3-light.png" 20 400)
+    out/window $app close
+else
+    id=$(xdotool search --onlyvisible --name 'My app' | head -n 1)
+    xwininfo -id "$id"
+    import -window root "$shots/1-home.png"
+    xdotool mousemove --window "$id" 222 26 click 1; sleep 1
+    import -window root "$shots/2-settings.png"
+    xdotool mousemove --window "$id" 510 212 click 1; sleep 1
+    import -window root "$shots/3-light.png"
+    pixel=$(import -window "$id" png:- | convert png:- -format '%[fx:int(255*p{20,400}.r)] %[fx:int(255*p{20,400}.g)] %[fx:int(255*p{20,400}.b)]' info:)
+    wmctrl -i -c "$id"
+fi
+echo "the ground after \"Light\": $pixel"
+test "${pixel%% *}" -gt 200
+sleep 2
+if kill -0 $app 2>/dev/null; then echo "it did not close"; exit 1; fi
+wait $app
+echo "closed, exit code 0"
