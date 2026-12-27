@@ -2,9 +2,9 @@
 namespace gallery
 
 /// High enough that nothing scrolls, also with an open editor.
-priv fn dyes_high() -> Studio needs { ui.WindowHost, buk.Host, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
-    let x = Studio.open(1100.0, 1700.0, true, false, .App)?
-    x.place(5)
+priv fn dyes_high() -> buk.Studio<State, Do> needs { ui.WindowHost, buk.Host, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let x = open_studio(1100.0, 1700.0, true, false, .App)?
+    place(mut x, 5)
     x
 }
 
@@ -19,15 +19,15 @@ priv const CODE_AT: (f32, f32) = (150.0, 1534.0)
 priv const REMOVE_AT: (f32, f32) = (275.0, 1534.0)
 priv const FIRST_THREE: [u32; 3] = [0x2f4b8f, 0xd98a9b, 0xf6d9a8]
 
-priv fn Studio.tap(mut x: Studio, at: (f32, f32)) needs { ui.WindowHost } { x.click(at.0, at.1) }
-priv fn Studio.three(x: Studio) -> str { codes(x.s.colours[1]) }
+priv fn tap(mut x: buk.Studio<State, Do>, at: (f32, f32)) needs { ui.WindowHost } { x.click(at.0, at.1) }
+priv fn three(x: buk.Studio<State, Do>) -> str { codes(x.s.colours[1]) }
 priv fn codes(all: Vec<u32>) -> str {
     let out = Vec.new<str>()
     for i in 0..all.len() { out.push(buk.colour_code(all[i])) }
     std.text.join(out, " ")
 }
 
-priv fn Studio.first_hsv(x: Studio) -> (f32, f32, f32) { hsv(x.s.colours[1][0]) }
+priv fn first_hsv(x: buk.Studio<State, Do>) -> (f32, f32, f32) { hsv(x.s.colours[1][0]) }
 
 /// Hue 0 to 360, saturation and value 0 to 1.
 priv fn hsv(c: u32) -> (f32, f32, f32) {
@@ -45,7 +45,7 @@ priv fn near(a: f32, b: f32, by: f32) -> bool { (a - b).abs() < by }
 test "a swatch opens its editor and has the focus again" {
     provide { std.sys.Host, buk.Host, ui.WindowHost } {
         let x = dyes_high()?
-        x.tap(swatch_at(0))
+        tap(mut x, swatch_at(0))
         assert x.editor() == .Some(ui.Rect { x: 40.0, y: 1317.0, w: 264.0, h: 246.0 })
         x.key(.Escape)
         assert x.editor() is .None
@@ -59,11 +59,11 @@ test "a swatch opens its editor and has the focus again" {
         x.key(.Right)
         x.key(.Enter)
         assert (x.editor() ?? ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }).x == 204.0
-        x.tap(swatch_at(3))
+        tap(mut x, swatch_at(3))
         assert x.editor() is .None
-        assert x.log() == ""
+        assert log(mut x) == ""
         x.key(.Delete)
-        assert x.log() == "removed1;"
+        assert log(mut x) == "removed1;"
         x.close()
     }
 }
@@ -71,11 +71,11 @@ test "a swatch opens its editor and has the focus again" {
 test "tab stays in the editor" {
     provide { std.sys.Host, buk.Host, ui.WindowHost } {
         let x = dyes_high()?
-        x.tap(swatch_at(0))
+        tap(mut x, swatch_at(0))
         x.key(.Tab)
         x.key(.End)
         // The hues.
-        assert x.log() == "edited0;"
+        assert log(mut x) == "edited0;"
         x.key(.Tab)
         x.typed("123456")
         assert x.s.colours[1][0] == 0x123456
@@ -85,9 +85,9 @@ test "tab stays in the editor" {
         x.key(.End)
         assert x.s.colours[1][0] == 0x002b56
         x.back()
-        let _ = x.log()
+        let _ = log(mut x)
         x.key(.Enter)
-        assert x.log() == "removed0;"
+        assert log(mut x) == "removed0;"
         x.close()
     }
 }
@@ -95,8 +95,8 @@ test "tab stays in the editor" {
 test "the plus adds a colour and opens it" {
     provide { std.sys.Host, buk.Host, ui.WindowHost } {
         let x = dyes_high()?
-        x.tap(swatch_at(3))
-        assert x.log() == "added;"
+        tap(mut x, swatch_at(3))
+        assert log(mut x) == "added;"
         assert x.s.colours[1].len() == 4
         // 40 degrees further than the last one, and strong enough to be seen.
         let new = hsv(x.s.colours[1][3])
@@ -105,10 +105,10 @@ test "the plus adds a colour and opens it" {
         assert x.editor() is .Some(_)
         // The new one is open.
         x.key(.Right)
-        assert x.log() == "edited3;"
+        assert log(mut x) == "edited3;"
         x.key(.Escape)
         x.key(.Delete)
-        assert x.log() == "removed3;"
+        assert log(mut x) == "removed3;"
         x.close()
     }
 }
@@ -118,18 +118,18 @@ test "the plus adds a colour and opens it" {
 test "every change is told while dragging" {
     provide { std.sys.Host, buk.Host, ui.WindowHost } {
         let x = dyes_high()?
-        x.tap(swatch_at(0))
+        tap(mut x, swatch_at(0))
         // The press and two moves.
         x.drag(shade_at(0.2, 0.2), shade_at(0.9, 0.7))
-        assert x.log() == "edited0;edited0;edited0;"
-        let now = x.first_hsv()
+        assert log(mut x) == "edited0;edited0;edited0;"
+        let now = first_hsv(x)
         assert near(now.1, 0.9, 0.01) && near(now.2, 0.3, 0.01)
         x.drag(hue_at(0.1), hue_at(0.5))
-        assert x.log() == "edited0;edited0;edited0;"
-        assert near(x.first_hsv().0, 180.0, 2.0)
+        assert log(mut x) == "edited0;edited0;edited0;"
+        assert near(first_hsv(x).0, 180.0, 2.0)
         // Beyond the edge it stays at the edge.
         x.drag(shade_at(0.5, 0.5), (900.0, 100.0))
-        assert x.three() == "#00FFFF #D98A9B #F6D9A8"
+        assert three(x) == "#00FFFF #D98A9B #F6D9A8"
         x.close()
     }
 }
@@ -140,28 +140,28 @@ test "the hue stays where a colour has none" {
         x.s.colours[1] = [0x00ff00]
         x.changed()
         // One colour is 180 wide, and its editor in the same place.
-        x.tap(swatch_at(0))
+        tap(mut x, swatch_at(0))
         for corner in [shade_at(0.0, 0.0), shade_at(0.0, 1.0), shade_at(1.0, 1.0)] {
             x.drag(shade_at(0.5, 0.5), corner)
-            let grey = x.first_hsv()
+            let grey = first_hsv(x)
             assert grey.1 == 0.0 || grey.2 == 0.0
             assert x.there("Hue: 120")
             x.drag(shade_at(0.5, 0.5), shade_at(1.0, 0.0))
-            assert x.three() == "#00FF00"
+            assert three(x) == "#00FF00"
         }
         // Another hue changes no grey, and shows as soon as there is a saturation.
-        x.tap(shade_at(0.0, 0.0))
-        let _ = x.log()
-        x.tap(hue_at(0.0))
-        x.tap(hue_at(2.0 / 3.0))
-        assert x.log() == ""
-        x.tap(shade_at(0.999, 0.0))
-        assert x.three() == "#0000FF"
+        tap(mut x, shade_at(0.0, 0.0))
+        let _ = log(mut x)
+        tap(mut x, hue_at(0.0))
+        tap(mut x, hue_at(2.0 / 3.0))
+        assert log(mut x) == ""
+        tap(mut x, shade_at(0.999, 0.0))
+        assert three(x) == "#0000FF"
         // A typed black keeps all but the brightness.
-        x.tap(CODE_AT)
+        tap(mut x, CODE_AT)
         x.typed("#000000")
-        x.tap(shade_at(0.999, 0.0))
-        assert x.three() == "#0000FF"
+        tap(mut x, shade_at(0.999, 0.0))
+        assert three(x) == "#0000FF"
         x.close()
     }
 }
@@ -169,17 +169,17 @@ test "the hue stays where a colour has none" {
 test "steps there and back do not drift" {
     provide { std.sys.Host, buk.Host, ui.WindowHost } {
         let x = dyes_high()?
-        x.tap(swatch_at(0))
-        let start = x.first_hsv()
+        tap(mut x, swatch_at(0))
+        let start = first_hsv(x)
         for key in [ui.KeyIn.Down, .Left, .Up, .Right] { for _ in 0..30 { x.key(key) } }
         assert x.s.colours[1][0] == FIRST_THREE[0]
         x.key(.Right, ui.Mods { shift: true })
-        assert near(x.first_hsv().1 - start.1, 0.1, 0.01)
+        assert near(first_hsv(x).1 - start.1, 0.1, 0.01)
         x.key(.Tab)
         x.key(.Home)
         x.key(.PageUp)
         x.key(.Right)
-        assert near(x.first_hsv().0, 11.0, 1.0)
+        assert near(first_hsv(x).0, 11.0, 1.0)
         x.close()
     }
 }
@@ -189,9 +189,9 @@ test "steps there and back do not drift" {
 test "a code is read in every form" {
     provide { std.sys.Host, buk.Host, ui.WindowHost } {
         let x = dyes_high()?
-        x.tap(swatch_at(0))
+        tap(mut x, swatch_at(0))
         for (typed, colour) in [("#012345", 0x012345u32), ("6789ab", 0x6789ab), ("#CdEf01", 0xcdef01), ("#f80", 0xff8800), ("0aF", 0x00aaff), (" #FF 88 00 ", 0xff8800)] {
-            x.tap(CODE_AT)
+            tap(mut x, CODE_AT)
             x.ctrl(.Char { ch: 0x61 })
             x.typed(typed)
             x.key(.Enter)
@@ -211,25 +211,25 @@ test "a short code waits for the end" {
         for leave in 0..4 {
             x.s.colours[1] = [0x2f4b8f, 0xd98a9b, 0xf6d9a8]
             x.changed()
-            x.tap(swatch_at(0))
-            x.tap(CODE_AT)
-            let _ = x.log()
+            tap(mut x, swatch_at(0))
+            tap(mut x, CODE_AT)
+            let _ = log(mut x)
             for letter in ["#", "f", "8", "0"] { x.typed(letter) }
             // It may be half of a longer one.
-            assert x.log() == ""
+            assert log(mut x) == ""
             if leave == 0 {
                 for letter in ["1", "2", "3"] { x.typed(letter) }
-                assert x.log() == "edited0;"
+                assert log(mut x) == "edited0;"
                 assert x.s.colours[1][0] == 0xf80123
                 x.key(.Escape)
                 continue
             }
             // Leaving the field takes it, and so does closing the editor.
             if leave == 1 { x.key(.Tab) } else if leave == 2 { x.key(.Escape) } else { x.click(620.0, 1600.0) }
-            assert x.log() == "edited0;"
+            assert log(mut x) == "edited0;"
             assert x.s.colours[1][0] == 0xff8800
             if leave == 1 { x.key(.Escape) }
-            assert x.log() == ""
+            assert log(mut x) == ""
         }
         x.close()
     }
@@ -238,7 +238,7 @@ test "a short code waits for the end" {
 test "a wrong code changes nothing and says so" {
     provide { std.sys.Host, buk.Host, ui.WindowHost } {
         let x = dyes_high()?
-        x.tap(swatch_at(0))
+        tap(mut x, swatch_at(0))
         let place = x.editor()
         let wrong = "Colour code. Use a code like #FF8800"
         // Those that can't become a code any more are wrong at once, the others with Enter.
@@ -246,7 +246,7 @@ test "a wrong code changes nothing and says so" {
             ("hello", true), ("#12345G", true), ("##123456", true), ("12#456", true), ("1234567", true)
             ("", false), ("#", false), ("#12", false), ("#12345", false), ("1234", false)
         ] {
-            x.tap(CODE_AT)
+            tap(mut x, CODE_AT)
             x.ctrl(.Char { ch: 0x61 })
             // In one go, as from the clipboard.
             x.clip = typed.clone()
@@ -261,8 +261,8 @@ test "a wrong code changes nothing and says so" {
             assert !x.there(wrong)
             assert std.text.contains(x.speaks("Colour code"), "#2F4B8F")
         }
-        assert x.log() == ""
-        assert x.three() == "#2F4B8F #D98A9B #F6D9A8"
+        assert log(mut x) == ""
+        assert three(x) == "#2F4B8F #D98A9B #F6D9A8"
         x.close()
     }
 }
@@ -272,23 +272,23 @@ test "a wrong code changes nothing and says so" {
 test "keys move a colour and the focus goes with it" {
     provide { std.sys.Host, buk.Host, ui.WindowHost } {
         let x = dyes_high()?
-        x.tap(swatch_at(0))
+        tap(mut x, swatch_at(0))
         x.key(.Escape)
         x.ctrl(.Right)
-        assert x.three() == "#D98A9B #2F4B8F #F6D9A8"
+        assert three(x) == "#D98A9B #2F4B8F #F6D9A8"
         x.ctrl(.Right)
-        assert x.three() == "#D98A9B #F6D9A8 #2F4B8F"
-        let _ = x.log()
+        assert three(x) == "#D98A9B #F6D9A8 #2F4B8F"
+        let _ = log(mut x)
         // It is the last.
         x.ctrl(.Right)
-        assert x.log() == ""
+        assert log(mut x) == ""
         for _ in 0..3 { x.ctrl(.Left) }
-        assert x.log() == "moved2-1;moved1-0;"
-        assert x.three() == "#2F4B8F #D98A9B #F6D9A8"
+        assert log(mut x) == "moved2-1;moved1-0;"
+        assert three(x) == "#2F4B8F #D98A9B #F6D9A8"
         // The plus stays the last.
         x.key(.End)
         x.ctrl(.Left)
-        assert x.log() == ""
+        assert log(mut x) == ""
         x.close()
     }
 }
@@ -302,16 +302,16 @@ test "a colour is dragged across rows" {
         let _ = after.remove(2) ?? 0
         put(mut after, 20, colour)
         x.drag(many_at(2), many_at(20))
-        assert x.log() == "moved2-20;"
+        assert log(mut x) == "moved2-20;"
         assert codes(x.s.colours[2]) == codes(after)
         // Back up again; past the last one is the last one.
         x.drag(many_at(20), many_at(2))
         assert codes(x.s.colours[2]) == before
         x.drag(many_at(0), many_at(30))
-        assert x.log() == "moved20-2;moved0-21;"
+        assert log(mut x) == "moved20-2;moved0-21;"
         // The focus went along.
         x.key(.Delete)
-        assert x.log() == "removed21;"
+        assert log(mut x) == "removed21;"
         assert codes(x.s.colours[2]) == before[8..before.len]
         // A drag opens nothing.
         assert x.editor() is .None
@@ -332,7 +332,7 @@ test "a drag can be given up" {
         x.point(many_at(8).0, many_at(8).1)
         x.key(.Escape)
         x.release(many_at(8))
-        assert x.told() == ""
+        assert told(mut x) == ""
         // The list changes meanwhile.
         x.press(many_at(3))
         x.point(many_at(8).0, many_at(8).1)
@@ -340,11 +340,11 @@ test "a drag can be given up" {
         x.changed()
         x.point(many_at(5).0, many_at(5).1)
         x.release(many_at(5))
-        assert x.log() == ""
+        assert log(mut x) == ""
         assert x.editor() is .None
         // The plus is not dragged.
         x.drag(swatch_at(3), swatch_at(0))
-        assert x.log() == ""
+        assert log(mut x) == ""
         x.close()
     }
 }
@@ -354,23 +354,23 @@ test "a drag can be given up" {
 test "the last colour stays" {
     provide { std.sys.Host, buk.Host, ui.WindowHost } {
         let x = dyes_high()?
-        x.tap(swatch_at(0))
-        x.tap(REMOVE_AT)
+        tap(mut x, swatch_at(0))
+        tap(mut x, REMOVE_AT)
         assert x.editor() is .None
-        assert x.log() == "removed0;"
+        assert log(mut x) == "removed0;"
         // The one that took its place has the focus; after the last one, the one before it.
         x.key(.Right)
         x.key(.Delete)
-        assert x.log() == "removed1;"
-        assert x.three() == "#D98A9B"
+        assert log(mut x) == "removed1;"
+        assert three(x) == "#D98A9B"
         x.key(.Delete)
         x.key(.Enter)
         assert x.editor() is .Some(_)
-        x.tap(REMOVE_AT)
+        tap(mut x, REMOVE_AT)
         x.back()
         x.key(.Enter)
-        assert x.log() == ""
-        assert x.three() == "#D98A9B"
+        assert log(mut x) == ""
+        assert three(x) == "#D98A9B"
         x.close()
     }
 }
@@ -379,12 +379,12 @@ test "the row of colours is one tab stop" {
     provide { std.sys.Host, buk.Host, ui.WindowHost } {
         let x = dyes_high()?
         // The plus is its last place. Tab goes on to the next field.
-        x.tap(swatch_at(0))
+        tap(mut x, swatch_at(0))
         x.key(.Escape)
         x.key(.Tab)
         x.key(.Enter)
         x.key(.PageDown)
-        assert x.log() == "one;"
+        assert log(mut x) == "one;"
         x.key(.Escape)
         x.key(.Tab)
         // 22 colours and the plus, 19 in a row. Then eighteen are left, and the plus has its place in the first row.
@@ -392,18 +392,18 @@ test "the row of colours is one tab stop" {
             x.key(one)
             x.key(two)
             x.key(.Delete)
-            assert x.log() == told
+            assert log(mut x) == told
         }
         x.key(.End)
         x.key(.Enter)
-        assert x.log() == "added;"
+        assert log(mut x) == "added;"
         x.key(.Escape)
         x.back()
         x.back()
         x.key(.Enter)
         x.key(.PageDown)
         // Where the focus was.
-        assert x.log() == "edited0;"
+        assert log(mut x) == "edited0;"
         x.close()
     }
 }
@@ -420,28 +420,28 @@ priv fn dye_page(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
     }
 }
 
-fn alone(colours: [u32], w: f32, h: f32) -> Studio needs { ui.WindowHost, buk.Host, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
-    let x = Studio.show(w, h, true, false, dye_page)?
+fn alone(colours: [u32], w: f32, h: f32) -> buk.Studio<State, Do> needs { ui.WindowHost, buk.Host, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let x = show_page(w, h, true, false, dye_page)?
     x.k.texts.colour_name = "Von {count} Farben die {n}."
     x.k.texts.colour_add = "Neue Farbe"
-    x.dyed(colours)
+    dyed(mut x, colours)
     x.key(.Tab)
     x
 }
 
-fn Studio.dyed(mut x: Studio, colours: [u32]) needs { ui.WindowHost } {
+fn dyed(mut x: buk.Studio<State, Do>, colours: [u32]) needs { ui.WindowHost } {
     x.s.colours[1] = []
     for i in 0..colours.len { x.s.colours[1].push(colours[i]) }
     x.changed()
 }
 
-priv fn Studio.amount(mut x: Studio, key: str, to: f32) needs { ui.WindowHost } {
+priv fn amount(mut x: buk.Studio<State, Do>, key: str, to: f32) needs { ui.WindowHost } {
     let _ = x.s.amounts.insert(key.clone(), to)
     x.changed()
 }
 
 /// Whether the editor shows this colour.
-priv fn Studio.shows(x: Studio, code: str) -> bool { x.editor() is .Some(_) && std.text.contains(x.speaks("Colour code"), code) }
+priv fn shows(x: buk.Studio<State, Do>, code: str) -> bool { x.editor() is .Some(_) && std.text.contains(x.speaks("Colour code"), code) }
 
 test "a screen reader hears the names given" {
     provide { std.sys.Host, buk.Host, ui.WindowHost } {
@@ -451,7 +451,7 @@ test "a screen reader hears the names given" {
         x.key(.Left)
         x.key(.Enter)
         for name in ["Von 2 Farben die 2.", "Shade: #000000, saturation 0%, brightness 0%", "Hue: 0", "Remove this colour"] { assert x.there(name) }
-        assert x.shows("#000000")
+        assert shows(x, "#000000")
         x.close()
     }
 }
@@ -463,21 +463,21 @@ test "the height follows the rows" {
         for (count, high) in [(0u64, 46.0f32), (1, 46.0), (2, 46.0), (3, 92.0), (5, 92.0), (6, 144.0)] {
             let all = Vec.new<u32>()
             for _ in 0..count { all.push(0xff8800) }
-            x.dyed(all[0..])
+            dyed(mut x, all[0..])
             assert x.at("Farben").h == high
         }
-        x.amount("wide", 1000.0)
+        amount(mut x, "wide", 1000.0)
         assert x.at("Farben").h == 46.0
         let all = Vec.new<u32>()
         for _ in 0..1000 { all.push(0xff8800) }
-        x.dyed(all[0..])
+        dyed(mut x, all[0..])
         // 18 columns, the plus included.
         assert x.at("Farben").h == 55.0 * 52.0 + 40.0
         x.close()
     }
 }
 
-priv fn Studio.inside(x: Studio) -> ui.Rect {
+priv fn inside(x: buk.Studio<State, Do>) -> ui.Rect {
     let r = x.editor() ?? ui.Rect { x: -100.0, y: 0.0, w: 0.0, h: 0.0 }
     // What is lower than the editor shows its top.
     assert r.x >= 8.0 && r.y >= 8.0
@@ -493,12 +493,12 @@ test "the editor stays inside the window" {
             x.size(w, h)
             for left in [0.0f32, w / 2.0 - 60.0, w - 160.0] {
                 for top in [0.0f32, h / 2.0 - 26.0, h - 52.0] {
-                    x.amount("left", left)
-                    x.amount("top", top)
+                    amount(mut x, "left", left)
+                    amount(mut x, "top", top)
                     for key in [ui.KeyIn.Home, .Right] {
                         x.key(key)
                         x.key(.Enter)
-                        let r = x.inside()
+                        let r = inside(x)
                         // Not over its swatch.
                         if h >= 600.0 { assert r.y >= top + 46.0 || r.y + r.h <= top }
                         x.key(.Escape)
@@ -508,11 +508,11 @@ test "the editor stays inside the window" {
         }
         // The window becomes smaller while it is open.
         x.size(900.0, 600.0)
-        x.amount("left", 700.0)
-        x.amount("top", 500.0)
+        amount(mut x, "left", 700.0)
+        amount(mut x, "top", 500.0)
         x.key(.Enter)
         x.size(300.0, 280.0)
-        let _ = x.inside()
+        let _ = inside(x)
         x.close()
     }
 }
@@ -531,8 +531,8 @@ fn meeting_page(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
 
 test "rows that move under the editor do not take its focus" {
     provide { std.sys.Host, buk.Host, ui.WindowHost } {
-        let x = Studio.show(600.0, 600.0, true, false, meeting_page)?
-        x.dyed([0xff8800, 0x0088ff])
+        let x = show_page(600.0, 600.0, true, false, meeting_page)?
+        dyed(mut x, [0xff8800, 0x0088ff])
         x.key(.Tab)
         x.key(.Enter)
         assert x.editor() is .Some(_)
@@ -542,30 +542,30 @@ test "rows that move under the editor do not take its focus" {
         x.changed()
         assert x.down() > 0.0
         x.key(.Enter)
-        assert x.log() == "removed0;"
+        assert log(mut x) == "removed0;"
         x.close()
     }
 }
 
 test "esc closes the editor before the dialog around it" {
     provide { std.sys.Host, buk.Host, ui.WindowHost } {
-        let x = Studio.show(600.0, 600.0, true, false, meeting_page)?
-        x.dyed([0xff8800, 0x0088ff])
+        let x = show_page(600.0, 600.0, true, false, meeting_page)?
+        dyed(mut x, [0xff8800, 0x0088ff])
         x.s.asks = true
         x.changed()
         // The dialog begins on its button; the field stands before that.
         x.back()
         x.key(.Enter)
-        let _ = x.inside()
+        let _ = inside(x)
         x.key(.Home)
-        assert x.log() == "edited0;"
+        assert log(mut x) == "edited0;"
         x.key(.Escape)
         assert x.s.asks && x.editor() is .None
         // The swatch has the focus again.
         x.key(.Right)
         x.key(.Enter)
         x.key(.Home)
-        assert x.log() == "edited1;"
+        assert log(mut x) == "edited1;"
         x.key(.Escape)
         x.key(.Escape)
         assert !x.s.asks
@@ -575,8 +575,8 @@ test "esc closes the editor before the dialog around it" {
 
 test "the page follows the keys to another row of colours" {
     provide { std.sys.Host, buk.Host, ui.WindowHost } {
-        let x = Studio.open(900.0, 600.0, true, false, .App)?
-        x.place(5)
+        let x = open_studio(900.0, 600.0, true, false, .App)?
+        place(mut x, 5)
         // The first row at the bottom, the second below it.
         x.wheel(20.0, 300.0, 1655.0)
         x.click(841.0, 560.0)
@@ -602,40 +602,40 @@ test "the editor follows the list of the app" {
         let x = alone([0xff0000, 0x00ff00, 0x0000ff], 600.0, 600.0)?
         x.key(.Right)
         x.key(.Enter)
-        assert x.shows("#00FF00")
+        assert shows(x, "#00FF00")
         // Another colour in its place.
-        x.dyed([0xff0000, 0xabcdef, 0x0000ff])
-        assert x.shows("#ABCDEF")
+        dyed(mut x, [0xff0000, 0xabcdef, 0x0000ff])
+        assert shows(x, "#ABCDEF")
         // A longer list, the colour still there.
-        x.dyed([0xff0000, 0xabcdef, 0x0000ff, 0x0000ff])
-        assert x.shows("#ABCDEF")
-        x.dyed([0xff0000, 0x008000, 0x0000ff, 0x0000ff])
-        assert x.shows("#008000")
+        dyed(mut x, [0xff0000, 0xabcdef, 0x0000ff, 0x0000ff])
+        assert shows(x, "#ABCDEF")
+        dyed(mut x, [0xff0000, 0x008000, 0x0000ff, 0x0000ff])
+        assert shows(x, "#008000")
         // Another length and another colour there: the open one may be elsewhere now, so it closes.
-        x.dyed([0xffffff, 0xff0000, 0x008000, 0x0000ff, 0x0000ff])
+        dyed(mut x, [0xffffff, 0xff0000, 0x008000, 0x0000ff, 0x0000ff])
         assert x.editor() is .None
-        x.dyed([0xff0000, 0x008000, 0x0000ff, 0x0000ff])
+        dyed(mut x, [0xff0000, 0x008000, 0x0000ff, 0x0000ff])
         x.key(.Enter)
-        assert x.shows("#008000")
+        assert shows(x, "#008000")
         // One after it goes: it stays. Itself goes: it closes, also when another one takes its place.
-        x.dyed([0xff0000, 0x008000, 0x0000ff])
-        assert x.shows("#008000")
-        x.dyed([0xff0000, 0x0000ff])
+        dyed(mut x, [0xff0000, 0x008000, 0x0000ff])
+        assert shows(x, "#008000")
+        dyed(mut x, [0xff0000, 0x0000ff])
         assert x.editor() is .None
         x.key(.Enter)
-        assert x.shows("#0000FF")
+        assert shows(x, "#0000FF")
         x.key(.Tab)
         x.key(.Tab)
         x.typed("#f80")
-        x.dyed([0xff0000])
+        dyed(mut x, [0xff0000])
         assert x.editor() is .None
         // Nothing of it is told.
-        assert x.log() == ""
-        assert x.three() == "#FF0000"
+        assert log(mut x) == ""
+        assert three(x) == "#FF0000"
         // The focus is on what is left.
         x.key(.Home)
         x.key(.Enter)
-        assert x.shows("#FF0000")
+        assert shows(x, "#FF0000")
         x.close()
     }
 }
@@ -643,25 +643,25 @@ test "the editor follows the list of the app" {
 test "one colour alone has no plus and no remove" {
     provide { std.sys.Host, buk.Host, ui.WindowHost } {
         let x = alone([0xff8800], 600.0, 600.0)?
-        x.amount("most", 1.0)
+        amount(mut x, "most", 1.0)
         assert !x.there("Neue Farbe")
         x.key(.Right)
         x.key(.Enter)
-        assert x.shows("#FF8800") && !x.there("Remove this colour")
+        assert shows(x, "#FF8800") && !x.there("Remove this colour")
         // It is full already.
         x.key(.End)
-        assert x.log() == ""
+        assert log(mut x) == ""
         x.key(.Home)
-        assert x.log() == "edited0;"
+        assert log(mut x) == "edited0;"
         x.key(.Escape)
         // With room for three the plus goes with the third.
-        x.amount("most", 3.0)
+        amount(mut x, "most", 3.0)
         for _ in 0..4 {
             x.key(.End)
             x.key(.Enter)
             x.key(.Escape)
         }
-        assert x.log() == "added;added;"
+        assert log(mut x) == "added;added;"
         x.close()
     }
 }
@@ -679,7 +679,7 @@ test "a disabled field does nothing" {
         x.click(20.0, 20.0)
         x.drag((20.0, 20.0), (80.0, 20.0))
         assert x.editor() is .None
-        assert x.log() == ""
+        assert log(mut x) == ""
         x.close()
     }
 }
@@ -687,15 +687,15 @@ test "a disabled field does nothing" {
 test "a colour that changes place under a drag is not moved" {
     provide { std.sys.Host, buk.Host, ui.WindowHost } {
         let x = alone([0x111111, 0x222222, 0x333333], 600.0, 600.0)?
-        x.amount("wide", 400.0)
+        amount(mut x, "wide", 400.0)
         x.press((20.0, 20.0))
         x.point(250.0, 20.0)
         // The first two change places: the pointer holds another colour now.
-        x.dyed([0x222222, 0x111111, 0x333333])
+        dyed(mut x, [0x222222, 0x111111, 0x333333])
         x.release((250.0, 20.0))
-        assert x.log() == ""
+        assert log(mut x) == ""
         x.drag((20.0, 20.0), (250.0, 20.0))
-        assert x.log() == "moved0-2;"
+        assert log(mut x) == "moved0-2;"
         x.close()
     }
 }

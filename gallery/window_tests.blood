@@ -3,37 +3,37 @@ namespace gallery
 
 test "Esc and Ctrl+S work on every screen" {
     provide { std.sys.Host, buk.Host, ui.WindowHost } {
-        let x = Studio.open(1100.0, 700.0, true, false, .App)?
-        for place in 0i64..6 {
-            x.place(place)
+        let x = open_studio(1100.0, 700.0, true, false, .App)?
+        for i in 0i64..6 {
+            place(mut x, i)
             x.key(.Escape)
             x.ctrl(.Char { ch: 0x73 })
-            assert x.told() == "escape;save;"
+            assert told(mut x) == "escape;save;"
         }
         // In a text field too; Esc empties the search first.
-        x.place(2)
+        place(mut x, 2)
         x.click(800.0, 82.0)
         x.typed("a")
         x.ctrl(.Char { ch: 0x73 })
         x.key(.Escape)
-        assert x.told() == "save;"
+        assert told(mut x) == "save;"
         x.key(.Escape)
-        assert x.told() == "escape;"
+        assert told(mut x) == "escape;"
         x.close()
     }
 }
 
 test "tab goes from the bar to the screen to the message" {
     provide { std.sys.Host, buk.Host, ui.WindowHost } {
-        let x = Studio.open(1100.0, 700.0, true, false, .App)?
-        x.place(1)
+        let x = open_studio(1100.0, 700.0, true, false, .App)?
+        place(mut x, 1)
         x.k.toast_undo("Deleted Harbour", .Say { what: "toast" })
         x.changed()
         // The last two stops of the screen are the rows of chips.
         x.key(.Tab)
         x.key(.Tab)
         x.key(.Enter)
-        assert x.log() == "toast;"
+        assert log(mut x) == "toast;"
         // Its button took the focus with it, so the screen has it again: the same keys lead back.
         x.key(.Tab)
         x.key(.Tab)
@@ -44,31 +44,31 @@ test "tab goes from the bar to the screen to the message" {
         }
         x.key(.Enter)
         x.key(.Enter)
-        assert x.log() == "menu0;"
+        assert log(mut x) == "menu0;"
         x.close()
     }
 }
 
 test "a notice moves the screen down" {
     provide { std.sys.Host, buk.Host, ui.WindowHost } {
-        let x = Studio.open(1100.0, 700.0, true, false, .App)?
-        x.place(1)
+        let x = open_studio(1100.0, 700.0, true, false, .App)?
+        place(mut x, 1)
         x.s.notices = 2
         x.changed()
         x.click(1010.0, 76.0)
         x.click(930.0, 76.0)
-        assert x.log() == "notice0;later0;"
+        assert log(mut x) == "notice0;later0;"
         // Two bands of 48 with 8 under each.
         x.click(1024.0, 82.0 + 112.0)
-        assert x.log() == "done;"
+        assert log(mut x) == "done;"
         x.close()
     }
 }
 
 test "the bar goes to places and has the buttons of the window" {
     provide { std.sys.Host, buk.Host, ui.WindowHost } {
-        let x = Studio.open(1100.0, 700.0, true, false, .App)?
-        x.place(1)
+        let x = open_studio(1100.0, 700.0, true, false, .App)?
+        place(mut x, 1)
         x.k.framed = true
         x.changed()
         x.click(270.0, 26.0)
@@ -85,24 +85,24 @@ test "the bar goes to places and has the buttons of the window" {
 
 test "a card asks for its menu" {
     provide { std.sys.Host, buk.Host, ui.WindowHost } {
-        let x = Studio.open(1100.0, 700.0, true, false, .App)?
-        x.place(2)
+        let x = open_studio(1100.0, 700.0, true, false, .App)?
+        place(mut x, 2)
         x.right_click(200.0, 300.0)
         let first = x.at("Rename")
         assert first.x >= 200.0 && first.x < 210.0 && first.y >= 300.0 && first.y < 310.0
         assert x.k.open is .Some(_)
         x.key(.Down)
         x.key(.Enter)
-        assert x.log() == "row1;"
+        assert log(mut x) == "row1;"
         assert x.k.open is .None
         // With the keys; a new screen closes it.
         x.key(.Right)
         x.key(.F { n: 10 }, ui.Mods { shift: true })
         assert x.k.open is .Some(_)
         x.key(.Enter)
-        assert x.log() == "row0;"
+        assert log(mut x) == "row0;"
         x.key(.F { n: 10 }, ui.Mods { shift: true })
-        x.place(3)
+        place(mut x, 3)
         assert x.k.open is .None
         x.close()
     }
@@ -110,8 +110,8 @@ test "a card asks for its menu" {
 
 test "the kit answers the samples" {
     provide { std.sys.Host, buk.Host, ui.WindowHost } {
-        let x = Studio.open(1100.0, 700.0, true, false, .App)?
-        x.place(1)
+        let x = open_studio(1100.0, 700.0, true, false, .App)?
+        place(mut x, 1)
         for (what, says) in [("done", "Saved"), ("delete", "Deleted Harbour"), ("stop", "Export stopped"), ("accepted", "Renamed")] {
             x.s.say(mut x.k, what)
             x.changed()
@@ -123,8 +123,8 @@ test "the kit answers the samples" {
 
 test "a dialog veils the window and gives the focus back" {
     provide { std.sys.Host, buk.Host, ui.WindowHost } {
-        let x = Studio.open(1100.0, 700.0, true, false, .App)?
-        x.place(3)
+        let x = open_studio(1100.0, 700.0, true, false, .App)?
+        place(mut x, 3)
         // The button of the last setting asks.
         x.click(1029.0, 381.0)
         assert x.s.asks && x.k.asking()
@@ -132,8 +132,8 @@ test "a dialog veils the window and gives the focus back" {
         x.key(.Escape)
         assert !x.s.asks && !x.k.asking()
         // No key reaches the screen.
-        assert x.told() == ""
-        assert x.log() == "cancelled;"
+        assert told(mut x) == ""
+        assert log(mut x) == "cancelled;"
         // The button has the focus again.
         x.key(.Enter)
         assert x.s.asks
@@ -161,7 +161,7 @@ priv fn spoken_page(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
 
 test "the widgets speak the words of the app's texts" {
     provide { std.sys.Host, buk.Host, ui.WindowHost } {
-        let x = Studio.show(500.0, 900.0, true, false, spoken_page)?
+        let x = show_page(500.0, 900.0, true, false, spoken_page)?
         for words in ["4 chosen", "Clear", "Many: {}, Welsh and 2 more", "Empty: None", "Unset: Not set", "Waiting: Press the keys", "Set: Ctrl"] { assert x.there(words) }
         x.k.texts = buk.Texts {
             chosen: "Choisis : {}", clear: "Vider", list_separator: "; "

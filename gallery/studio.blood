@@ -1,262 +1,42 @@
-/// A window nobody sees: the pictures and the tests of the gallery.
+/// The pictures of the gallery, and its window for the tests.
 namespace gallery
+
+impl buk.Tested<Do> for State {
+    fn change(mut s: State, mut k: buk.Kit<Do>, move do: Do, mut c: ui.Cmds<buk.Msg<Do>>) { update(mut s, mut k, move do, mut c) }
+}
 
 /// What is drawn: the gallery itself, or the page to compare every widget on.
 @derive(Copy, Eq)
 enum Scenery { App, Reference }
 
-linear struct Studio {
-    sh: ui.Window
-    k: buk.Kit<Do>
-    w: ui.Scene<buk.Msg<Do>>
-    s: State
-    now: u64
-    draw: fn(State, buk.Kit<Do>, mut ui.View<buk.Msg<Do>>) -> ()
-    /// What stands in for the clipboard of the system.
-    clip: str = ""
-}
-
-fn Studio.open(width: f32, height: f32, dark: bool, large: bool, what: Scenery) -> Studio needs { ui.WindowHost, buk.Host, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
-    Studio.show(width, height, dark, large, if what is .Reference { reference } else { draw })?
+fn open_studio(width: f32, height: f32, dark: bool, large: bool, what: Scenery) -> buk.Studio<State, Do> needs { ui.WindowHost, buk.Host, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    show_page(width, height, dark, large, if what is .Reference { reference } else { draw })?
 }
 
 /// A window on a page of its own.
-fn Studio.show(width: f32, height: f32, dark: bool, large: bool, draw: fn(State, buk.Kit<Do>, mut ui.View<buk.Msg<Do>>) -> ()) -> Studio needs { ui.WindowHost, buk.Host, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
-    let files = buk.font_files()?
-    let sh = ui.Window.open(width, height, "gallery", .Dark, .Headless { scale: if large { ui.BackingScale.Retina2x } else { ui.BackingScale.Scale1x }, min_w_pt: 0.0, min_h_pt: 0.0 })
-    for i in 0..files.len() { let _ = sh.font(ui.FACE_USER + i.to_u8(), files[i], 0) }
-    let x = Studio {
-        sh: move sh, k: buk.Kit.new<Do>(dark, true, width, height), w: ui.Scene.open<buk.Msg<Do>>(4096, width, height)
-        s: State.new(), now: 500000000, draw
-    }
+fn show_page(width: f32, height: f32, dark: bool, large: bool, page: fn(State, buk.Kit<Do>, mut ui.View<buk.Msg<Do>>) -> ()) -> buk.Studio<State, Do> needs { ui.WindowHost, buk.Host, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let x = buk.Studio.open(width, height, State.new(), page, dark, large)?
     dress(mut x.s, mut x.k)
     x.s.plain = .Image { image: x.sh.upload_image([120u8, 110, 150, 255][0..], 1, 1) }
     x.rest(1000)
     x
 }
 
-fn Studio.close(move x: Studio) needs { ui.WindowHost } {
-    let Studio { sh, k, .. } = move x
-    k.close()
-    sh.close()
-}
-
-fn Studio.input(mut x: Studio, move i: ui.Input, button: ui.Button = .Left) {
-    let d = x.draw
-    buk.feed(mut x.w, mut x.s, mut x.k, i, ui.engine.InputMeta { button }, { s, k, mut v => d(s, k, mut v) }, update)
-}
-
-/// Time goes by.
-fn Studio.rest(mut x: Studio, ms: u64) needs { ui.WindowHost } {
-    for _ in 0..6 {
-        x.now += ms * 1000000 / 6
-        x.input(.Tick { now_ns: x.now })
-        x.frame()
-    }
-}
-
-fn Studio.frame(mut x: Studio) needs { ui.WindowHost } {
-    let d = x.draw
-    buk.picture(x.s, mut x.k, mut x.w, mut x.sh, { s, k, mut v => d(s, k, mut v) })
-    let copied = x.k.clip.with { mut c => std.mem.replace(mut c, .None) }
-    if copied is .Some(text) { x.clip = move text }
-    let pastes = x.k.paste.with { mut p => std.mem.replace(mut p, false) }
-    if pastes { x.input(.Commit { text: x.clip.clone() }) }
-}
-
-fn Studio.key(mut x: Studio, key: ui.KeyIn, mods: ui.Mods = ui.Mods {}) needs { ui.WindowHost } {
-    x.input(.Key { key, mods })
-    x.rest(20)
-}
-
-fn Studio.typed(mut x: Studio, text: str) needs { ui.WindowHost } {
-    x.input(.Commit { text: text.clone() })
-    x.rest(20)
-}
-
-fn Studio.point(mut x: Studio, px: f32, py: f32) needs { ui.WindowHost } {
-    x.input(.Move { x: px, y: py })
-    x.rest(20)
-}
-
-fn Studio.click(mut x: Studio, px: f32, py: f32) needs { ui.WindowHost } {
-    x.input(.Move { x: px, y: py })
-    x.input(.Down { x: px, y: py })
-    x.input(.Up { x: px, y: py })
-    x.rest(20)
-}
-
-/// A key with Ctrl, which the engine calls `cmd` on Windows.
-fn Studio.ctrl(mut x: Studio, key: ui.KeyIn, shift: bool = false) needs { ui.WindowHost } { x.key(key, ui.Mods { cmd: true, shift }) }
-
-fn Studio.back(mut x: Studio) needs { ui.WindowHost } { x.key(.Tab, ui.Mods { shift: true }) }
-
-/// From one place to another with the button down.
-fn Studio.drag(mut x: Studio, from: (f32, f32), to: (f32, f32)) needs { ui.WindowHost } {
-    x.input(.Move { x: from.0, y: from.1 })
-    x.input(.Down { x: from.0, y: from.1 })
-    x.rest(20)
-    x.input(.Move { x: (from.0 + to.0) / 2.0, y: (from.1 + to.1) / 2.0 })
-    x.input(.Move { x: to.0, y: to.1 })
-    x.rest(20)
-    x.input(.Up { x: to.0, y: to.1 })
-    x.rest(20)
-}
-
-/// What a screen reader calls by this name, and where it is.
-fn Studio.find(x: Studio, name: str) -> Option<(ui.Id, ui.Rect)> {
-    let bytes = x.w.a11y.curr.name_bytes()
-    let ids = x.w.slab.v.decl.id[0..]
-    for i in 0..ids.len {
-        let .Some(n) = x.w.a11y.node(ids[i]) else { continue }
-        if n.label_len.to_u64() != name.len { continue }
-        let from = n.label_at.to_u64()
-        let same = true
-        for j in 0..name.len { if bytes[from + j] != name.byte(j) { same = false } }
-        if same { return .Some((ids[i], x.w.rect_of(ids[i]) ?? n.bounds)) }
-    }
-    .None
-}
-
-fn Studio.there(x: Studio, name: str) -> bool { x.find(name) is .Some(_) }
-/// The place of it; nowhere when there is none.
-fn Studio.at(x: Studio, name: str) -> ui.Rect { if x.find(name) is .Some((_, r)) { r } else { ui.Rect { x: -1.0, y: -1.0, w: 0.0, h: 0.0 } } }
-/// For a look while a test is written.
-fn Studio.where(x: Studio, name: str) -> str {
-    let r = x.at(name)
-    "$name ${r.x.to_i64()},${r.y.to_i64()} ${r.w.to_i64()}x${r.h.to_i64()}"
-}
-
-/// What has the focus, for the same.
-fn Studio.holder(x: Studio) -> str { x.w.a11y.speak(x.w.focused()) }
-
-/// What a screen reader says of it.
-fn Studio.speaks(x: Studio, name: str) -> str { if x.find(name) is .Some((id, _)) { x.w.a11y.speak(id) } else { "" } }
-fn Studio.click_on(mut x: Studio, name: str) needs { ui.WindowHost } {
-    let r = x.at(name)
-    x.click(r.x + r.w / 2.0, r.y + r.h / 2.0)
-}
-
-/// The other button of the mouse.
-fn Studio.right_click(mut x: Studio, px: f32, py: f32) needs { ui.WindowHost } {
-    x.input(.Move { x: px, y: py })
-    x.input(.Down { x: px, y: py }, .Right)
-    x.input(.Up { x: px, y: py }, .Right)
-    x.rest(20)
-}
-
-fn Studio.wheel(mut x: Studio, px: f32, py: f32, dy: f32) needs { ui.WindowHost } {
-    x.input(.Move { x: px, y: py })
-    x.input(.Wheel { x: px, y: py, dy })
-    x.rest(400)
-}
-
-/// The whole window, 4 bytes for a point: blue, green, red, alpha.
-fn Studio.pixels(mut x: Studio) -> Vec<u8> needs { ui.WindowHost } {
-    x.frame()
-    let all: Vec<u8> = []
-    let n = (x.k.size.w * x.k.size.h).to_u64() * 4
-    for _ in 0..n { all.push(0u8) }
-    x.sh.read_pixels(mut all[0..])
-    all
-}
-
-/// 0xRRGGBB of one point.
-fn Studio.pixel(x: Studio, all: Vec<u8>, px: u64, py: u64) -> u32 {
-    let at = (py * x.k.size.w.to_u64() + px) * 4
-    (all[at + 2].to_u32() << 16) | (all[at + 1].to_u32() << 8) | all[at].to_u32()
-}
-
-/// The whole tree of a screen reader, a line for each.
-fn Studio.heard(x: Studio) -> str {
-    let out = ""
-    let ids = x.w.slab.v.decl.id[0..]
-    for i in 0..ids.len {
-        let s = x.w.a11y.speak(ids[i])
-        if s != "" && s != "group" { out.push(s); out.push("\n") }
-    }
-    out
-}
-
-fn Studio.told(mut x: Studio) -> str { std.mem.replace(mut x.s.told, "") }
-
-/// How far what scrolls is down, where only one thing does.
-fn Studio.down(x: Studio) -> f32 {
-    x.k.areas.with { mut m =>
-        let down: f32 = 0.0
-        for id in m.keys_view()[0..] { if m.get_view(id) is .Some(a) { if a.there && a.most > 0.0 { down = a.down } } }
-        down
-    }
-}
-
-/// How far text of several lines is down in its box.
-fn Studio.typed_down(x: Studio, id: ui.Id) -> f32 { x.k.typed.with { mut m => if m.get_view(id) is .Some(e) { e.down } else { -1.0 } } }
+fn told(mut x: buk.Studio<State, Do>) -> str { std.mem.replace(mut x.s.told, "") }
 
 /// What the screens told since the last time.
-fn Studio.log(mut x: Studio) -> str { std.mem.replace(mut x.s.log, "") }
+fn log(mut x: buk.Studio<State, Do>) -> str { std.mem.replace(mut x.s.log, "") }
 
 /// What a widget of the samples shows, "-" when nobody changed it.
-fn Studio.text(x: Studio, key: str) -> str { x.s.text(key, "-") }
-
-/// The app sets something by itself.
-fn Studio.changed(mut x: Studio) needs { ui.WindowHost } {
-    x.w.invalidate()
-    x.rest(300)
-}
-
-fn Studio.shot(mut x: Studio, dir: str, name: str) -> bool needs { ui.WindowHost } {
-    x.rest(400)
-    x.sh.screenshot("$dir/$name.png")
-}
-
-/// How far down the list with this name is.
-fn Studio.down_in(x: Studio, name: str) -> f32 {
-    let .Some((id, _)) = x.find(name) else { return -1.0 }
-    x.k.areas.with { mut m => if m.get_cloned(id.child("content")) is .Some(a) { a.down } else { -1.0 } }
-}
-
-/// The pointer goes down, moves and comes up, each by itself.
-fn Studio.press(mut x: Studio, at: (f32, f32)) needs { ui.WindowHost } {
-    x.input(.Move { x: at.0, y: at.1 })
-    x.input(.Down { x: at.0, y: at.1 })
-    x.rest(20)
-}
-
-fn Studio.release(mut x: Studio, at: (f32, f32)) needs { ui.WindowHost } {
-    x.input(.Up { x: at.0, y: at.1 })
-    x.rest(20)
-}
+fn shown(x: buk.Studio<State, Do>, key: str) -> str { x.s.text(key, "-") }
 
 /// Changes to a list of the state that can't fail.
 fn put<T>(mut all: Vec<T>, at: u64, move one: T) { try { all.insert(at, one)? } catch { std.NotFound { .. } => assert false } }
+
 fn drop_at(mut all: Vec<str>, at: u64) { try { let _ = all.remove(at)? } catch { std.NotFound { .. } => assert false } }
 
-/// A key that is held down.
-fn Studio.held_down(mut x: Studio, key: ui.KeyIn, times: u64) needs { ui.WindowHost } {
-    x.key(key)
-    let d = x.draw
-    for _ in 1..times {
-        buk.feed(mut x.w, mut x.s, mut x.k, .Key { key, mods: ui.Mods {} }, ui.engine.InputMeta { repeat: true }, { s, k, mut v => d(s, k, mut v) }, update)
-        x.rest(20)
-    }
-}
-
-/// The editor of a colour, when one is open.
-fn Studio.editor(x: Studio) -> Option<ui.Rect> {
-    if x.k.open is .None { return .None }
-    let shades = x.k.first.with { mut f => f }
-    let .Some(r) = x.w.rect_of(shades) else { return .None }
-    .Some(ui.Rect { x: r.x - 12.0, y: r.y - 12.0, w: 264.0, h: 246.0 })
-}
-
 /// Another screen of the gallery, once it is there.
-fn Studio.size(mut x: Studio, w: f32, h: f32) needs { ui.WindowHost } {
-    x.sh.set_logical_size(w.to_u32(), h.to_u32())
-    x.input(.Resize { width: w, height: h })
-    x.rest(300)
-}
-
-fn Studio.place(mut x: Studio, i: i64) needs { ui.WindowHost } {
+fn place(mut x: buk.Studio<State, Do>, i: i64) needs { ui.WindowHost } {
     x.s.place = i
     x.w.invalidate()
     x.rest(600)
@@ -270,7 +50,7 @@ fn shots(dir: str, only: str) -> u8 needs { ui.WindowHost, buk.Host, std.sys.Env
         let theme = if dark { "dark" } else { "light" }
         if only == "" || only == "widgets" {
             for large in [false, true] {
-                let x = Studio.open(1560.0, 1100.0, dark, large, .Reference)?
+                let x = open_studio(1560.0, 1100.0, dark, large, .Reference)?
                 let name = "widgets-$theme-at-${if large { "2" } else { "1" }}"
                 x.shot(dir, name)
                 x.click(650.0, 52.0)
@@ -286,9 +66,9 @@ fn shots(dir: str, only: str) -> u8 needs { ui.WindowHost, buk.Host, std.sys.Env
             let whole = h > 2000.0
             for i in 0u64..(if whole { 1u64 } else { 6 }) {
                 if only != "" && only != SCREENS[i] { continue }
-                let x = Studio.open(w, h, dark, false, .App)?
+                let x = open_studio(w, h, dark, false, .App)?
                 x.k.framed = true
-                x.place(i.to_i64())
+                place(mut x, i.to_i64())
                 x.shot(dir, if whole { "${SCREENS[i]}-whole-$theme" } else { "${SCREENS[i]}-${w.to_i64()}x${h.to_i64()}-$theme" })
                 x.close()
             }

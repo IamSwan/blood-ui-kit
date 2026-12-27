@@ -16,7 +16,7 @@ priv fn placed_page(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
 
 test "a menu hangs from the right edge and stays in the window" {
     provide { std.sys.Host, buk.Host, ui.WindowHost } {
-        let x = Studio.show(1100.0, 700.0, true, false, placed_page)?
+        let x = show_page(1100.0, 700.0, true, false, placed_page)?
         for (left, top, right, hangs) in [
             (500.0f32, 100.0f32, true, "right"), (500.0, 100.0, false, "left")
             // No room at the left: from the left edge of the button, as without it.
@@ -40,7 +40,7 @@ test "a menu hangs from the right edge and stays in the window" {
             assert (one.x - want).abs() < 0.6
             if top < 600.0 { assert (one.y - (b.y + b.h + 12.0)).abs() < 0.6 } else { assert (two.y + two.h - (b.y - 12.0)).abs() < 0.6 }
             x.click(one.x + 10.0, one.y + 19.0)
-            assert x.log() == "picked0;"
+            assert log(mut x) == "picked0;"
         }
         x.close()
     }
@@ -55,7 +55,7 @@ priv fn cut_page(_s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
 
 test "a menu button with a longest width cuts its text and keeps its chevron" {
     provide { std.sys.Host, buk.Host, ui.WindowHost } {
-        let x = Studio.show(1100.0, 700.0, true, false, cut_page)?
+        let x = show_page(1100.0, 700.0, true, false, cut_page)?
         let long = x.at("Portable Network Graphics without any loss of quality")
         let short = x.at("PNG")
         assert long.x + long.w == 240.0
@@ -85,7 +85,7 @@ priv fn head_page(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
 test "the gap of a head moves the line and its button down and nothing else" {
     provide { std.sys.Host, buk.Host, ui.WindowHost } {
         for (w, h, page, head, ends) in [(1100.0f32, 700.0f32, false, 80.0f32, 3.0f32), (1100.0, 700.0, true, 96.0, -13.0), (900.0, 600.0, false, 64.0, 10.0), (900.0, 600.0, true, 80.0, -6.0)] {
-            let x = Studio.show(w, h, true, false, head_page)?
+            let x = show_page(w, h, true, false, head_page)?
             let _ = x.s.flags.insert("page", page)
             x.changed()
             let title = x.at("Harbour")
@@ -118,7 +118,7 @@ priv fn long_page(_s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
 test "tab to the last control and back ends at the edges of a page" {
     provide { std.sys.Host, buk.Host, ui.WindowHost } {
         for still in [false, true] {
-            let x = Studio.show(900.0, 600.0, true, false, long_page)?
+            let x = show_page(900.0, 600.0, true, false, long_page)?
             x.k.t.still = still
             let at = Vec.new<i64>()
             for back in [false, false, false, true, true] {
@@ -150,7 +150,7 @@ priv fn grid_page(_s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
 
 test "End and Home in a grid of cards stop at the card" {
     provide { std.sys.Host, buk.Host, ui.WindowHost } {
-        let x = Studio.show(900.0, 600.0, true, false, grid_page)?
+        let x = show_page(900.0, 600.0, true, false, grid_page)?
         x.wheel(400.0, 300.0, 9000.0)
         let end = x.down()
         x.wheel(400.0, 300.0, -9000.0)
@@ -180,7 +180,7 @@ priv fn low_page(_s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
 
 test "a low area keeps the control whole rather than go to its edge" {
     provide { std.sys.Host, buk.Host, ui.WindowHost } {
-        let x = Studio.show(900.0, 600.0, true, false, low_page)?
+        let x = show_page(900.0, 600.0, true, false, low_page)?
         for (name, back) in [("First", false), ("Last", false), ("First", true)] {
             if back { x.back() } else { x.key(.Tab) }
             x.rest(500)
@@ -202,7 +202,7 @@ priv fn rows_page(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
 
 test "the rows of a list to pick from stay exact" {
     provide { std.sys.Host, buk.Host, ui.WindowHost } {
-        let x = Studio.show(900.0, 600.0, true, false, rows_page)?
+        let x = show_page(900.0, 600.0, true, false, rows_page)?
         x.key(.Tab)
         x.wheel(400.0, 300.0, 80.0)
         assert x.down() == 80.0
@@ -221,7 +221,7 @@ priv fn many_page(_s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
 
 test "a lower window keeps the focused control in view" {
     provide { std.sys.Host, buk.Host, ui.WindowHost } {
-        let x = Studio.show(1100.0, 700.0, true, false, many_page)?
+        let x = show_page(1100.0, 700.0, true, false, many_page)?
         for _ in 0..28 { x.key(.Tab) }
         x.rest(500)
         for (w, h) in [(900.0f32, 600.0f32), (1100.0, 700.0), (900.0, 400.0)] {
@@ -253,7 +253,7 @@ priv fn setting_page(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
 }
 
 /// How high the row is: the button under it begins where it ends.
-priv fn Studio.row_high(mut x: Studio, text: str, link: str, reason: str, wrap: bool) -> f32 needs { ui.WindowHost } {
+priv fn row_high(mut x: buk.Studio<State, Do>, text: str, link: str, reason: str, wrap: bool) -> f32 needs { ui.WindowHost } {
     let _ = x.s.texts.insert("text", text.clone())
     let _ = x.s.texts.insert("link", link.clone())
     let _ = x.s.texts.insert("reason", reason.clone())
@@ -264,14 +264,14 @@ priv fn Studio.row_high(mut x: Studio, text: str, link: str, reason: str, wrap: 
 
 test "the link of a setting without a line shows and works" {
     provide { std.sys.Host, buk.Host, ui.WindowHost } {
-        let x = Studio.show(1100.0, 700.0, true, false, setting_page)?
-        assert x.row_high("", "", "", false) == 36.0
+        let x = show_page(1100.0, 700.0, true, false, setting_page)?
+        assert row_high(mut x, "", "", "", false) == 36.0
         for wrap in [false, true] {
             // As high as with a line.
-            assert x.row_high("", "What is new", "", wrap) == 60.0
+            assert row_high(mut x, "", "What is new", "", wrap) == 60.0
             assert x.at("What is new").x == 40.0
             x.click_on("What is new")
-            assert x.log() == "link;"
+            assert log(mut x) == "link;"
         }
         x.close()
     }
@@ -279,11 +279,11 @@ test "the link of a setting without a line shows and works" {
 
 test "a wrapping setting of one line looks as without" {
     provide { std.sys.Host, buk.Host, ui.WindowHost } {
-        let x = Studio.show(1100.0, 700.0, true, false, setting_page)?
+        let x = show_page(1100.0, 700.0, true, false, setting_page)?
         for (text, reason) in [("You approve every one.", ""), ("Line", "Why it is disabled."), ("", "")] {
-            let high = x.row_high(text, "", reason, false)
+            let high = row_high(mut x, text, "", reason, false)
             let without = x.pixels()
-            assert x.row_high(text, "", reason, true) == high
+            assert row_high(mut x, text, "", reason, true) == high
             let with = x.pixels()
             assert without[0..] == with[0..]
         }
@@ -293,32 +293,32 @@ test "a wrapping setting of one line looks as without" {
 
 test "a long line or reason wraps and the setting grows" {
     provide { std.sys.Host, buk.Host, ui.WindowHost } {
-        let x = Studio.show(1100.0, 700.0, true, false, setting_page)?
+        let x = show_page(1100.0, 700.0, true, false, setting_page)?
         let long = "$HELP$HELP"
-        assert x.row_high(long, "", "", false) == 60.0
-        let wide = x.row_high(long, "", "", true)
+        assert row_high(mut x, long, "", "", false) == 60.0
+        let wide = row_high(mut x, long, "", "", true)
         assert wide > 60.0
         let _ = x.s.amounts.insert("right", 500.0)
-        let narrow = x.row_high(long, "", "", true)
+        let narrow = row_high(mut x, long, "", "", true)
         assert narrow > wide
         // The link comes under the last line and works, also in a disabled row, whose reason wraps as well.
-        assert x.row_high(long, "Where they are", "", true) > narrow
+        assert row_high(mut x, long, "Where they are", "", true) > narrow
         x.click_on("Where they are")
-        assert x.log() == "link;"
-        assert x.row_high("Short.", "Where they are", long, true) > narrow
+        assert log(mut x) == "link;"
+        assert row_high(mut x, "Short.", "Where they are", long, true) > narrow
         x.click_on("Where they are")
-        assert x.log() == "link;"
+        assert log(mut x) == "link;"
         // One line and the link under it.
-        assert (x.row_high("Short.", "Where they are", "", true) - 78.0).abs() < 0.1
+        assert (row_high(mut x, "Short.", "Where they are", "", true) - 78.0).abs() < 0.1
         x.close()
     }
 }
 
 // ---- An error with a button ----
 
-priv fn Studio.message(x: Studio) -> str { if x.k.toasts.now is .Some(t) { "${t.text}|${if t.button is .Some((b, _)) { b.clone() } else { "" }}|${t.error}" } else { "" } }
+priv fn message(x: buk.Studio<State, Do>) -> str { if x.k.toasts.now is .Some(t) { "${t.text}|${if t.button is .Some((b, _)) { b.clone() } else { "" }}|${t.error}" } else { "" } }
 
-priv fn Studio.press_toast(mut x: Studio) needs { ui.WindowHost } {
+priv fn press_toast(mut x: buk.Studio<State, Do>) needs { ui.WindowHost } {
     let name = if x.k.toasts.now is .Some(t) { if t.button is .Some((b, _)) { b.clone() } else { "" } } else { "" }
     x.changed()
     x.click_on(name)
@@ -326,84 +326,84 @@ priv fn Studio.press_toast(mut x: Studio) needs { ui.WindowHost } {
 
 test "an error with a button runs its action once and stays as long as an error" {
     provide { std.sys.Host, buk.Host, ui.WindowHost } {
-        let x = Studio.open(1100.0, 700.0, true, false, .App)?
-        x.place(3)
+        let x = open_studio(1100.0, 700.0, true, false, .App)?
+        place(mut x, 3)
         let text = "The picture was not exported: the folder is read-only. The picture was not exported: the folder is read-only. The picture was not exported: the folder is read-only."
         x.k.error_with(text, "Try again", .Say { what: "again" })
         x.changed()
-        assert x.message() == "$text|Try again|true"
+        assert message(x) == "$text|Try again|true"
         // As wide as it gets, its button stands at a known place.
         x.click(1024.0, 655.0)
-        assert x.log() == "again;"
-        assert x.message() == ""
+        assert log(mut x) == "again;"
+        assert message(x) == ""
         x.rest(500)
         x.click(1024.0, 655.0)
-        assert x.log() == ""
+        assert log(mut x) == ""
         x.k.error_with("Not exported.", "Try again", .Say { what: "again" })
         x.input(.Tick { now_ns: x.now })
         x.rest(7990)
-        assert x.message() == "Not exported.|Try again|true"
+        assert message(x) == "Not exported.|Try again|true"
         x.rest(1400)
-        assert x.message() == ""
+        assert message(x) == ""
         x.close()
     }
 }
 
 test "an Undo waits behind an error and comes back" {
     provide { std.sys.Host, buk.Host, ui.WindowHost } {
-        let x = Studio.open(1100.0, 700.0, true, false, .App)?
-        x.place(3)
+        let x = open_studio(1100.0, 700.0, true, false, .App)?
+        place(mut x, 3)
         // Ended by its button.
         x.k.toast_undo("Deleted", .Say { what: "undone" })
         x.k.error_with("Not saved.", "Try again", .Say { what: "retried" })
-        assert x.message() == "Not saved.|Try again|true"
+        assert message(x) == "Not saved.|Try again|true"
         // What comes meanwhile does not take the Undo away.
         x.k.toast("Copied")
-        assert x.message() == "Not saved.|Try again|true"
-        x.press_toast()
-        assert x.message() == "Deleted|Undo|false"
-        x.press_toast()
-        assert x.log() == "retried;undone;"
+        assert message(x) == "Not saved.|Try again|true"
+        press_toast(mut x)
+        assert message(x) == "Deleted|Undo|false"
+        press_toast(mut x)
+        assert log(mut x) == "retried;undone;"
         // Replaced by another error, with a button and without one: the newest is shown, the Undo still waits.
         x.k.toast_undo("Deleted", .Say { what: "undone" })
         x.k.error_with("Not saved.", "Try again", .Say { what: "retried" })
         x.k.error_with("Still not saved.", "Try again", .Say { what: "again" })
-        assert x.message() == "Still not saved.|Try again|true"
+        assert message(x) == "Still not saved.|Try again|true"
         x.k.error("No answer")
-        assert x.message() == "No answer||true"
+        assert message(x) == "No answer||true"
         x.rest(11000)
-        assert x.message() == "Deleted|Undo|false"
+        assert message(x) == "Deleted|Undo|false"
         x.rest(11000)
-        assert x.message() == ""
+        assert message(x) == ""
         // Dismissed, as any error.
         x.k.toast_with("Deleted", "Restore", .Say { what: "undone" })
         x.k.error_with("Not saved.", "Try again", .Say { what: "retried" })
         x.k.dismiss_error()
-        assert x.message() == "Deleted|Restore|false"
-        assert x.log() == ""
+        assert message(x) == "Deleted|Restore|false"
+        assert log(mut x) == ""
         x.close()
     }
 }
 
 test "an error with a button takes the place of an error" {
     provide { std.sys.Host, buk.Host, ui.WindowHost } {
-        let x = Studio.open(1100.0, 700.0, true, false, .App)?
-        x.place(3)
+        let x = open_studio(1100.0, 700.0, true, false, .App)?
+        place(mut x, 3)
         x.k.error("No answer")
         x.k.error_with("Not saved.", "Try again", .Say { what: "again" })
-        assert x.message() == "Not saved.|Try again|true"
-        x.press_toast()
-        assert x.log() == "again;"
+        assert message(x) == "Not saved.|Try again|true"
+        press_toast(mut x)
+        assert log(mut x) == "again;"
         // Nothing was left waiting.
-        assert x.message() == ""
+        assert message(x) == ""
         x.close()
     }
 }
 
 test "what is turned off says why, but not under a dialog" {
     provide { std.sys.Host, buk.Host, ui.WindowHost } {
-        let x = Studio.open(1100.0, 1240.0, true, false, .App)?
-        x.place(5)
+        let x = open_studio(1100.0, 1240.0, true, false, .App)?
+        place(mut x, 5)
         x.point(930.0, 250.0)
         x.rest(300)
         assert x.k.tip is .None

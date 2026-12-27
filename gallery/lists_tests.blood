@@ -10,15 +10,15 @@ priv fn lines_page(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
 }
 
 /// A window of ten rows on a list whose every tenth row is a heading.
-fn long(rows: u64) -> Studio needs { ui.WindowHost, buk.Host, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
-    let x = Studio.show(400.0, 400.0, true, false, lines_page)?
+fn long(rows: u64) -> buk.Studio<State, Do> needs { ui.WindowHost, buk.Host, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let x = show_page(400.0, 400.0, true, false, lines_page)?
     for i in 0..rows { x.s.pressed.push(if i % 10 == 0 { "- Row $i" } else { "Row $i" }) }
     x.s.entry = -1
     x.changed()
     x
 }
 
-fn Studio.go(mut x: Studio, to: f32) needs { ui.WindowHost } {
+fn go(mut x: buk.Studio<State, Do>, to: f32) needs { ui.WindowHost } {
     x.wheel(100.0, 100.0, to - x.down())
     assert x.down() == to
 }
@@ -51,7 +51,7 @@ test "a new row above moves nothing in view" {
         x.changed()
         // Row 101 is the first one in view, whole or cut.
         for at in [4040.0f32, 4070.0] {
-            x.go(at)
+            go(mut x, at)
             let seen = x.pixels()
             for row in [0u64, 57, 100, 101] {
                 put(mut x.s.pressed, row, "New")
@@ -71,7 +71,7 @@ test "a new row above moves nothing in view" {
         }
         // Scrolled by less than a row; and under a heading that is in view.
         for row in [1u64, 0] {
-            x.go(10.0)
+            go(mut x, 10.0)
             put(mut x.s.pressed, row, "New")
             x.changed()
             assert x.down() == 50.0
@@ -105,9 +105,9 @@ test "no row stays when the rows change" {
         x.s.pressed = []
         x.changed()
         assert !x.there("Row 1")
-        let _ = x.log()
+        let _ = log(mut x)
         for key in [ui.KeyIn.Down, .PageDown, .End, .Enter] { x.key(key) }
-        assert x.log() == "" && x.s.entry == 0
+        assert log(mut x) == "" && x.s.entry == 0
         x.s.pressed = ["Row 3", "Row 4"]
         x.changed()
         assert x.there("Row 3") && x.there("Row 4")
@@ -147,9 +147,9 @@ test "any number of headings is passed" {
 fn row(i: i64) -> (f32, f32) { (300.0, 423.0 + 52.0 * i.to_f32() + 26.0) }
 
 /// Everything of the screen is in view.
-fn lists() -> Studio needs { ui.WindowHost, buk.Host, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
-    let x = Studio.open(1100.0, 1240.0, true, false, .App)?
-    x.place(5)
+fn lists() -> buk.Studio<State, Do> needs { ui.WindowHost, buk.Host, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let x = open_studio(1100.0, 1240.0, true, false, .App)?
+    place(mut x, 5)
     x
 }
 
@@ -165,24 +165,24 @@ test "the keys go through the list and pass its headings" {
             assert x.s.entry == to
         }
         assert x.down_in("Pictures") == 0.0
-        let _ = x.log()
+        let _ = log(mut x)
         x.key(.Enter)
         x.key(.Space)
-        assert x.log() == "open1;open1;"
+        assert log(mut x) == "open1;open1;"
         // Held down, it is pressed once.
         x.held_down(.Enter, 5)
-        assert x.log() == "open1;"
+        assert log(mut x) == "open1;"
         // The list is one stop, then come the buttons of its current row.
         x.key(.Tab)
         x.key(.Enter)
-        assert x.log() == "delete1;"
+        assert log(mut x) == "delete1;"
         x.key(.Down)
         x.key(.Enter)
-        assert x.log() == "entry2;open2;"
+        assert log(mut x) == "entry2;open2;"
         x.back()
         x.key(.Right)
         x.key(.Enter)
-        assert x.log() == "way1;"
+        assert log(mut x) == "way1;"
         x.close()
     }
 }
@@ -191,21 +191,21 @@ test "the pointer uses rows and their buttons" {
     provide { std.sys.Host, buk.Host, ui.WindowHost } {
         let x = lists()?
         x.click(row(2).0, row(2).1)
-        assert x.log() == "entry2;open2;"
+        assert log(mut x) == "entry2;open2;"
         x.click(row(2).0, row(2).1)
-        assert x.log() == "open2;"
+        assert log(mut x) == "open2;"
         // A heading, and a press that left its row.
         x.click(row(4).0, row(4).1)
         x.drag(row(1), row(3))
-        assert x.log() == ""
+        assert log(mut x) == ""
         x.click(535.0, row(5).1)
-        assert x.log() == "delete5;"
+        assert log(mut x) == "delete5;"
         // The row whose button has the focus goes: the list has the focus then, and the keys still work.
         x.wheel(row(3).0, row(3).1, 2000.0)
         x.key(.Escape)
-        assert x.told() == "escape;"
+        assert told(mut x) == "escape;"
         x.key(.Down)
-        assert x.log() == "entry3;"
+        assert log(mut x) == "entry3;"
         // In view again.
         assert x.down_in("Pictures") == 3.0 * 52.0
         x.close()
@@ -220,19 +220,19 @@ test "a row has the menu of a card" {
         x.right_click(row(2).0, row(2).1)
         assert x.k.open is .Some(_)
         // It is not chosen by that.
-        assert x.log() == ""
+        assert log(mut x) == ""
         x.key(.Enter)
-        assert x.log() == "menu2-0;"
+        assert log(mut x) == "menu2-0;"
         // A heading has none.
         x.right_click(row(4).0, row(4).1)
         assert x.k.open is .None
         x.key(.Down)
-        assert x.log() == "entry2;"
+        assert log(mut x) == "entry2;"
         x.key(.F { n: 10 }, ui.Mods { shift: true })
         x.rest(100)
         x.key(.Down)
         x.key(.Enter)
-        assert x.log() == "menu2-1;"
+        assert log(mut x) == "menu2-1;"
         x.close()
     }
 }
@@ -248,8 +248,8 @@ test "the list keeps its place and its current row" {
         assert x.s.entry == 2
         assert x.down_in("Pictures") == middle + 52.0
         // Another place of the app and back.
-        x.place(0)
-        x.place(5)
+        place(mut x, 0)
+        place(mut x, 5)
         assert x.down_in("Pictures") == middle + 52.0
         x.click(380.0, 885.0)
         assert x.down_in("Pictures") == 104.0
@@ -264,26 +264,26 @@ test "choice cards are one radio group" {
         let x = lists()?
         // The arrows move, Enter and Space choose.
         x.key(.Right)
-        assert x.log() == ""
+        assert log(mut x) == ""
         x.key(.Enter)
         x.key(.Right)
         x.key(.Space)
-        assert x.log() == "way1;way2;"
+        assert log(mut x) == "way1;way2;"
         // The fourth is disabled.
         x.key(.Right)
         x.key(.End)
         x.key(.Enter)
         x.key(.Home)
         x.key(.Enter)
-        assert x.log() == "way2;way0;"
+        assert log(mut x) == "way2;way0;"
         x.click(900.0, 250.0)
         x.click(420.0, 250.0)
-        assert x.log() == "way1;"
+        assert log(mut x) == "way1;"
         // Tab comes back to the chosen one.
         x.key(.Tab)
         x.back()
         x.key(.Enter)
-        assert x.log() == "way1;"
+        assert log(mut x) == "way1;"
         x.close()
     }
 }
@@ -300,7 +300,7 @@ test "choice cards of a row are equally high and move with the width" {
         x.size(900.0, 1240.0)
         x.key(.Down)
         x.key(.Enter)
-        assert x.log() == "way2;"
+        assert log(mut x) == "way2;"
         x.close()
     }
 }
@@ -314,7 +314,7 @@ priv fn ways_page(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
 
 /// Tab to the chosen one, then what each key leads to; Enter tells which one has the focus.
 priv fn ways_go(can: str, current: i64, keys: [(ui.KeyIn, str)]) needs { ui.WindowHost, buk.Host, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
-    let x = Studio.show(900.0, 900.0, true, false, ways_page)?
+    let x = show_page(900.0, 900.0, true, false, ways_page)?
     let _ = x.s.texts.insert("can", can.clone())
     x.s.entry = current
     x.changed()
@@ -322,7 +322,7 @@ priv fn ways_go(can: str, current: i64, keys: [(ui.KeyIn, str)]) needs { ui.Wind
         let (key, want) = keys[i]
         x.key(key)
         x.key(.Enter)
-        assert x.log() == want
+        assert log(mut x) == want
     }
     x.close()
 }
@@ -347,44 +347,44 @@ test "with the chosen card disabled tab still reaches the others" {
 
 // ---- Pick several ----
 
-priv fn Studio.checked(x: Studio) -> str {
+priv fn checked(x: buk.Studio<State, Do>) -> str {
     let names = Vec.new<str>()
     for i in 0..x.s.languages.len() { if x.s.languages[i].checked { names.push(x.s.languages[i].text.clone()) } }
     std.text.join(names, " ")
 }
 
 /// Clicks an entry of the list on the page.
-priv fn Studio.entry(mut x: Studio, i: i64) needs { ui.WindowHost } { x.click(760.0, 477.0 + 38.0 * i.to_f32() + 19.0) }
+priv fn entry(mut x: buk.Studio<State, Do>, i: i64) needs { ui.WindowHost } { x.click(760.0, 477.0 + 38.0 * i.to_f32() + 19.0) }
 
 test "entries are checked and no row moves" {
     provide { std.sys.Host, buk.Host, ui.WindowHost } {
         let x = lists()?
         // The five chosen ones stand first, then the others in their order.
-        x.entry(1)
-        assert x.log() == "language26;"
-        assert x.checked() == "English Japanese Portuguese Welsh"
+        entry(mut x, 1)
+        assert log(mut x) == "language26;"
+        assert checked(x) == "English Japanese Portuguese Welsh"
         assert x.speaks("English") == "English, switch, checked" && x.speaks("French") == "French, switch"
-        for i in [5i64, 6, 6, 1] { x.entry(i) }
-        assert x.log() == "language0;language1;language1;language26;"
+        for i in [5i64, 6, 6, 1] { entry(mut x, i) }
+        assert log(mut x) == "language0;language1;language1;language26;"
         // With the keys, on from there.
-        x.entry(1)
-        x.entry(1)
-        let _ = x.log()
+        entry(mut x, 1)
+        entry(mut x, 1)
+        let _ = log(mut x)
         x.key(.Down)
         x.key(.Space)
         x.key(.End)
         x.key(.Enter)
-        assert x.log() == "language44;language99;"
+        assert log(mut x) == "language44;language99;"
         // Clear is off when nothing is chosen, and the focus stays in the list.
         x.click(1018.0, 826.0)
-        assert x.log() == "cleared;"
-        assert x.checked() == ""
+        assert log(mut x) == "cleared;"
+        assert checked(x) == ""
         x.key(.Space)
-        assert x.log() == "language99;"
+        assert log(mut x) == "language99;"
         x.key(.Space)
-        let _ = x.log()
+        let _ = log(mut x)
         x.click(1018.0, 826.0)
-        assert x.log() == ""
+        assert log(mut x) == ""
         x.close()
     }
 }
@@ -398,7 +398,7 @@ test "a search shows what has it in its name" {
         x.key(.Down)
         x.key(.Down)
         x.key(.Space)
-        assert x.log() == "language19;"
+        assert log(mut x) == "language19;"
         // Above the first is the search; a new search puts the chosen ones first again.
         x.key(.Up)
         x.key(.Up)
@@ -406,18 +406,18 @@ test "a search shows what has it in its name" {
         x.typed("h")
         x.key(.Down)
         x.key(.Space)
-        assert x.log() == "language19;"
+        assert log(mut x) == "language19;"
         // Nothing: no row, and Esc empties the search before it leaves the screen.
         x.key(.Up)
         x.typed("z")
         assert x.there("Nothing found")
-        x.entry(0)
-        assert x.log() == ""
+        entry(mut x, 0)
+        assert log(mut x) == ""
         x.click(800.0, 449.0)
         x.key(.Escape)
-        assert x.told() == ""
-        x.entry(0)
-        assert x.log() == "language21;"
+        assert told(mut x) == ""
+        entry(mut x, 0)
+        assert log(mut x) == "language21;"
         x.close()
     }
 }
@@ -430,7 +430,7 @@ test "a button opens the list and says what is chosen" {
         for letter in ["w", "e", "l"] { x.typed(letter) }
         x.key(.Down)
         x.key(.Space)
-        assert x.log() == "language97;"
+        assert log(mut x) == "language97;"
         // Esc: first the search, then the list; the button has the focus again.
         x.key(.Escape)
         assert x.k.open is .Some(_)
@@ -441,16 +441,16 @@ test "a button opens the list and says what is chosen" {
         x.typed("wel")
         x.key(.Down)
         x.key(.Space)
-        assert x.log() == "language97;"
+        assert log(mut x) == "language97;"
         // A click beside it closes it, and does nothing else.
         x.click(20.0, 1200.0)
         x.ctrl(.Char { ch: 0x73 })
-        assert x.told() == "save;"
+        assert told(mut x) == "save;"
         x.key(.Enter)
         x.typed("zu")
         x.key(.Down)
         x.key(.Space)
-        assert x.log() == "language99;"
+        assert log(mut x) == "language99;"
         x.close()
     }
 }
@@ -463,7 +463,7 @@ test "the list stands in a dialog" {
         x.key(.Down)
         // Enter checks a row.
         x.key(.Enter)
-        assert x.log() == "language99;"
+        assert log(mut x) == "language99;"
         assert x.s.picks
         x.key(.Up)
         x.key(.Enter)
@@ -474,8 +474,8 @@ test "the list stands in a dialog" {
 
 test "the list of a button fits the smallest window" {
     provide { std.sys.Host, buk.Host, ui.WindowHost } {
-        let x = Studio.open(900.0, 600.0, true, true, .App)?
-        x.place(5)
+        let x = open_studio(900.0, 600.0, true, true, .App)?
+        place(mut x, 5)
         x.wheel(20.0, 300.0, 1000.0)
         let button = x.at("Languages: English, French and 3 more")
         x.click(button.x + 30.0, button.y + 20.0)
@@ -485,7 +485,7 @@ test "the list of a button fits the smallest window" {
         x.typed("zu")
         x.key(.Down)
         x.key(.Space)
-        assert x.log() == "language99;"
+        assert log(mut x) == "language99;"
         x.close()
     }
 }
@@ -496,7 +496,7 @@ priv fn picking_page(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
 
 test "a button disabled while its list is open closes it" {
     provide { std.sys.Host, buk.Host, ui.WindowHost } {
-        let x = Studio.show(400.0, 500.0, true, false, picking_page)?
+        let x = show_page(400.0, 500.0, true, false, picking_page)?
         x.click(30.0, 20.0)
         assert x.k.open is .Some(_)
         let _ = x.s.flags.insert("off", true)
@@ -504,7 +504,7 @@ test "a button disabled while its list is open closes it" {
         assert x.k.open is .None
         x.key(.Down)
         x.key(.Space)
-        assert x.log() == ""
+        assert log(mut x) == ""
         x.close()
     }
 }
@@ -513,18 +513,18 @@ priv fn picked_page(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) { buk
 
 test "the end of a list of many counts too" {
     provide { std.sys.Host, buk.Host, ui.WindowHost } {
-        let x = Studio.show(400.0, 500.0, true, false, picked_page)?
+        let x = show_page(400.0, 500.0, true, false, picked_page)?
         x.s.languages = []
         for i in 0..600 { x.s.languages.push(buk.Pick { text: "Entry $i" }) }
         x.changed()
         assert x.there("None chosen")
         x.click_on("Clear")
-        assert x.log() == ""
+        assert log(mut x) == ""
         x.s.languages[550].checked = true
         x.changed()
         assert x.there("1 chosen") && !x.there("None chosen")
         x.click_on("Clear")
-        assert x.log() == "cleared;"
+        assert log(mut x) == "cleared;"
         x.close()
     }
 }

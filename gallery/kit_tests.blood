@@ -3,16 +3,16 @@ namespace gallery
 
 priv fn empty(_s: State, _k: buk.Kit<Do>, mut _v: ui.View<buk.Msg<Do>>) {}
 
-priv fn toaster() -> Studio needs { ui.WindowHost, buk.Host, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } { Studio.show(900.0, 600.0, true, false, empty)? }
+priv fn toaster() -> buk.Studio<State, Do> needs { ui.WindowHost, buk.Host, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } { show_page(900.0, 600.0, true, false, empty)? }
 
 /// What the message on show says, and its button.
-priv fn Studio.says(mut x: Studio, text: str, button: str) -> bool needs { ui.WindowHost } {
+priv fn says(mut x: buk.Studio<State, Do>, text: str, button: str) -> bool needs { ui.WindowHost } {
     x.rest(0)
     if !x.k.toast_open { return text == "" }
     x.k.toasts.shown.text == text && x.k.toasts.shown.button == button
 }
 
-priv fn Studio.presses(mut x: Studio) needs { ui.WindowHost } {
+priv fn presses(mut x: buk.Studio<State, Do>) needs { ui.WindowHost } {
     x.rest(400)
     let r = x.w.slab.v.decl.id[0..]
     let _ = r
@@ -20,7 +20,7 @@ priv fn Studio.presses(mut x: Studio) needs { ui.WindowHost } {
 }
 
 /// The message on show is there for `ms` and then gives way.
-priv fn Studio.lasts(mut x: Studio, ms: u64) -> bool needs { ui.WindowHost } {
+priv fn lasts(mut x: buk.Studio<State, Do>, ms: u64) -> bool needs { ui.WindowHost } {
     x.rest(0)
     let before = x.k.toasts.shown.text.clone()
     x.rest(ms - 6)
@@ -33,20 +33,20 @@ test "a message stays five seconds, one with a button or an error eight" {
     provide { std.sys.Host, buk.Host, ui.WindowHost } {
         let x = toaster()?
         x.k.toast("Saved")
-        assert x.says("Saved", "") && !x.k.toasts.shown.error
-        assert x.lasts(5000)
+        assert says(mut x, "Saved", "") && !x.k.toasts.shown.error
+        assert lasts(mut x, 5000)
         // It keeps its words while it fades.
         assert !x.k.toast_open && x.k.toasts.shown.text == "Saved"
         x.k.toast_with("Deleted", "Undo", .Nothing)
-        assert x.says("Deleted", "Undo") && x.lasts(8000)
+        assert says(mut x, "Deleted", "Undo") && lasts(mut x, 8000)
         x.k.error("No answer")
-        assert x.says("No answer", "") && x.k.toasts.shown.error && x.lasts(8000)
-        assert x.says("", "")
+        assert says(mut x, "No answer", "") && x.k.toasts.shown.error && lasts(mut x, 8000)
+        assert says(mut x, "", "")
         // The newest one has its own time.
         x.k.toast("One")
         x.rest(4000)
         x.k.toast("Two")
-        assert x.says("Two", "") && x.lasts(5000) && x.says("", "")
+        assert says(mut x, "Two", "") && lasts(mut x, 5000) && says(mut x, "", "")
         x.close()
     }
 }
@@ -55,16 +55,16 @@ test "the button of a message runs its action once and ends it" {
     provide { std.sys.Host, buk.Host, ui.WindowHost } {
         let x = toaster()?
         x.k.toast_with("Deleted", "Undo", .Say { what: "undone" })
-        assert x.says("Deleted", "Undo")
-        x.presses()
-        assert x.log() == "undone;" && x.says("", "")
-        x.presses()
-        assert x.log() == ""
+        assert says(mut x, "Deleted", "Undo")
+        presses(mut x)
+        assert log(mut x) == "undone;" && says(mut x, "", "")
+        presses(mut x)
+        assert log(mut x) == ""
         // It may say something new: "done" gets a message in the gallery.
         x.k.toast_with("Deleted", "Undo", .Say { what: "done" })
-        assert x.says("Deleted", "Undo")
-        x.presses()
-        assert x.says("Saved", "")
+        assert says(mut x, "Deleted", "Undo")
+        presses(mut x)
+        assert says(mut x, "Saved", "")
         x.close()
     }
 }
@@ -77,24 +77,24 @@ test "an error keeps its place and one message waits" {
         x.rest(3000)
         x.k.toast("First")
         x.k.toast("Second")
-        assert x.says("No answer", "") && x.lasts(5000)
-        assert x.says("Second", "") && x.lasts(5000) && x.says("", "")
+        assert says(mut x, "No answer", "") && lasts(mut x, 5000)
+        assert says(mut x, "Second", "") && lasts(mut x, 5000) && says(mut x, "", "")
         // It takes the place of a plain message or of an error.
         x.k.toast("Saved")
         x.k.error("First")
         x.k.error("Second")
-        assert x.says("Second", "") && x.lasts(8000) && x.says("", "")
+        assert says(mut x, "Second", "") && lasts(mut x, 8000) && says(mut x, "", "")
         // But it takes no Undo away.
         x.k.toast_with("Deleted", "Undo", .Say { what: "undone" })
         x.k.error("No answer")
-        assert x.says("No answer", "") && x.lasts(8000) && x.says("Deleted", "Undo")
-        x.presses()
-        assert x.log() == "undone;"
+        assert says(mut x, "No answer", "") && lasts(mut x, 8000) && says(mut x, "Deleted", "Undo")
+        presses(mut x)
+        assert log(mut x) == "undone;"
         // Nor does a plain message that comes while it waits.
         x.k.toast_undo("Deleted a", .Say { what: "undone" })
         x.k.error("Offline")
         x.k.toast("Saved")
-        assert x.says("Offline", "") && x.lasts(8000) && x.says("Deleted a", "Undo")
+        assert says(mut x, "Offline", "") && lasts(mut x, 8000) && says(mut x, "Deleted a", "Undo")
         x.close()
     }
 }
@@ -104,38 +104,38 @@ test "the undo of an edit goes before what the edit said, and can be dropped" {
         let x = toaster()?
         x.k.toast("Layer added")
         x.k.toast_undo("Layer removed", .Nothing)
-        assert x.says("Layer removed", "Undo") && x.lasts(8000) && x.says("Layer added", "")
+        assert says(mut x, "Layer removed", "Undo") && lasts(mut x, 8000) && says(mut x, "Layer added", "")
         // A message with a button does not wait for it.
         x.k.toast_with("Deleted", "Restore", .Nothing)
         x.k.toast_undo("Layer removed", .Nothing)
-        assert x.lasts(8000) && x.says("", "")
+        assert lasts(mut x, 8000) && says(mut x, "", "")
         // An error does not give way either.
         x.k.error("No answer")
         x.k.toast_undo("Layer removed", .Nothing)
-        assert x.says("No answer", "") && x.lasts(8000) && x.says("Layer removed", "Undo")
-        assert x.lasts(8000)
+        assert says(mut x, "No answer", "") && lasts(mut x, 8000) && says(mut x, "Layer removed", "Undo")
+        assert lasts(mut x, 8000)
 
         x.k.toast("Layer added")
         x.k.toast_undo("Layer removed", .Nothing)
         x.k.drop_undo()
-        assert x.says("Layer added", "")
+        assert says(mut x, "Layer added", "")
         x.k.drop_undo()
-        assert x.says("Layer added", "")
+        assert says(mut x, "Layer added", "")
         x.k.error("No answer")
         x.k.toast_undo("Layer removed", .Nothing)
         x.k.drop_undo()
-        assert x.says("No answer", "") && x.lasts(8000) && x.says("", "")
+        assert says(mut x, "No answer", "") && lasts(mut x, 8000) && says(mut x, "", "")
         x.k.toast_with("Deleted", "Restore", .Nothing)
         x.k.drop_undo()
-        assert x.says("Deleted", "Restore")
+        assert says(mut x, "Deleted", "Restore")
         // Dismissing ends an error and nothing else.
         x.k.dismiss_error()
-        assert x.says("Deleted", "Restore")
+        assert says(mut x, "Deleted", "Restore")
         x.k.toast("Saved")
         x.k.error("No answer")
         x.k.toast("Saved again")
         x.k.dismiss_error()
-        assert x.says("Saved again", "")
+        assert says(mut x, "Saved again", "")
         x.close()
     }
 }
@@ -144,31 +144,31 @@ test "a lasting error stays until closed or ended" {
     provide { std.sys.Host, buk.Host, ui.WindowHost } {
         let x = toaster()?
         x.k.show_lasting("write", "Not written")
-        assert x.says("Not written", "Close") && x.k.toasts.shown.error
+        assert says(mut x, "Not written", "Close") && x.k.toasts.shown.error
         x.rest(3600000)
-        assert x.says("Not written", "Close")
+        assert says(mut x, "Not written", "Close")
         // The same thing again replaces it; another waits behind.
         x.k.show_lasting("write", "Still not written")
-        assert x.says("Still not written", "Close")
+        assert says(mut x, "Still not written", "Close")
         x.k.show_lasting("read", "Not read")
-        assert x.says("Still not written", "Close")
-        x.presses()
-        assert x.says("Not read", "Close")
+        assert says(mut x, "Still not written", "Close")
+        presses(mut x)
+        assert says(mut x, "Not read", "Close")
         x.k.end_lasting("read")
-        assert x.says("", "")
+        assert says(mut x, "", "")
 
         // It waits for the message on show without touching its time, and comes back after one that covers it.
         x.k.toast("Saved")
         x.rest(0)
         x.rest(3000)
         x.k.show_lasting("write", "Not written")
-        assert x.says("Saved", "") && x.lasts(2000) && x.says("Not written", "Close")
+        assert says(mut x, "Saved", "") && lasts(mut x, 2000) && says(mut x, "Not written", "Close")
         x.k.toast("Saved")
-        assert x.says("Saved", "") && x.lasts(5000) && x.says("Not written", "Close")
+        assert says(mut x, "Saved", "") && lasts(mut x, 5000) && says(mut x, "Not written", "Close")
         // Ended while another is up: it does not come back.
         x.k.toast("Saved")
         x.k.end_lasting("write")
-        assert x.says("Saved", "") && x.lasts(5000) && x.says("", "")
+        assert says(mut x, "Saved", "") && lasts(mut x, 5000) && says(mut x, "", "")
         x.close()
     }
 }
@@ -179,9 +179,9 @@ test "the stock buttons say what the app set" {
         x.k.texts.undo = "Annuler"
         x.k.texts.close = "Fermer"
         x.k.toast_undo("Deleted", .Nothing)
-        assert x.says("Deleted", "Annuler") && x.lasts(8000)
+        assert says(mut x, "Deleted", "Annuler") && lasts(mut x, 8000)
         x.k.show_lasting("disk", "The disk is full")
-        assert x.says("The disk is full", "Fermer")
+        assert says(mut x, "The disk is full", "Fermer")
         x.close()
     }
 }
@@ -208,33 +208,33 @@ priv fn items_page(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
     }
 }
 
-priv fn rows_view(kind: i64, items: str) -> Studio needs { ui.WindowHost, buk.Host, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
-    let x = Studio.show(1100.0, 700.0, true, false, items_page)?
+priv fn rows_view(kind: i64, names: str) -> buk.Studio<State, Do> needs { ui.WindowHost, buk.Host, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let x = show_page(1100.0, 700.0, true, false, items_page)?
     x.s.entry = kind
-    x.items(items)
+    items(mut x, names)
     x
 }
 
-priv fn Studio.items(mut x: Studio, items: str) needs { ui.WindowHost } {
+priv fn items(mut x: buk.Studio<State, Do>, items: str) needs { ui.WindowHost } {
     x.s.pressed = []
     for i in 0..items.len { x.s.pressed.push(items[i..i + 1].clone()) }
     x.changed()
 }
 
 /// Presses the keys and says what was picked then.
-priv fn Studio.picks(mut x: Studio, keys: [ui.KeyIn]) -> str needs { ui.WindowHost } {
+priv fn picks(mut x: buk.Studio<State, Do>, keys: [ui.KeyIn]) -> str needs { ui.WindowHost } {
     for i in 0..keys.len { x.key(keys[i]) }
-    x.log()
+    log(mut x)
 }
 
 test "the arrows pass over disabled items" {
     provide { std.sys.Host, buk.Host, ui.WindowHost } {
         for kind in 0i64..3 {
             let x = rows_view(kind, ".xx.x")?
-            assert x.picks([.Tab, .Right, .Enter]) == "3;"
+            assert picks(mut x, [.Tab, .Right, .Enter]) == "3;"
             // Nothing to go on to: the focus stays.
-            assert x.picks([.Right, .Enter]) == "3;"
-            assert x.picks([.Left, .Enter]) == "0;"
+            assert picks(mut x, [.Right, .Enter]) == "3;"
+            assert picks(mut x, [.Left, .Enter]) == "0;"
             x.close()
         }
     }
@@ -244,15 +244,15 @@ test "a row stays in tab order when its stop is disabled or gone" {
     provide { std.sys.Host, buk.Host, ui.WindowHost } {
         for kind in 0i64..3 {
             let x = rows_view(kind, "x..")?
-            assert x.picks([.Tab, .Enter]) == "1;"
+            assert picks(mut x, [.Tab, .Enter]) == "1;"
             // Every item is a stop, but a toggle chip that had the focus is the one stop of its row from then on.
-            assert x.picks([.Tab, .Enter]) == if kind == 2 { "1;" } else { "2;" }
+            assert picks(mut x, [.Tab, .Enter]) == if kind == 2 { "1;" } else { "2;" }
             x.close()
         }
         let x = rows_view(2, "....")?
-        assert x.picks([.Tab, .Right, .Right, .Right, .Enter]) == "3;"
-        x.items("..")
-        assert x.picks([.Tab, .Enter]) == "0;"
+        assert picks(mut x, [.Tab, .Right, .Right, .Right, .Enter]) == "3;"
+        items(mut x, "..")
+        assert picks(mut x, [.Tab, .Enter]) == "0;"
         x.close()
     }
 }
@@ -261,17 +261,17 @@ test "a menu is crossed over any number of rows that cannot be chosen" {
     provide { std.sys.Host, buk.Host, ui.WindowHost } {
         let x = rows_view(3, ".xxxxxxxxxxxxhxxxxxxxxxxxx.")?
         x.key(.Tab)
-        assert x.picks([.Enter, .Down, .Enter]) == "26;" && x.k.open is .None
-        assert x.picks([.Enter, .Down, .Down, .Enter]) == "26;"
-        assert x.picks([.Enter, .Up, .Enter]) == "0;"
-        assert x.picks([.Enter, .End, .Up, .Enter]) == "0;"
-        assert x.picks([.Enter, .End, .Home, .Enter]) == "0;"
+        assert picks(mut x, [.Enter, .Down, .Enter]) == "26;" && x.k.open is .None
+        assert picks(mut x, [.Enter, .Down, .Down, .Enter]) == "26;"
+        assert picks(mut x, [.Enter, .Up, .Enter]) == "0;"
+        assert picks(mut x, [.Enter, .End, .Up, .Enter]) == "0;"
+        assert picks(mut x, [.Enter, .End, .Home, .Enter]) == "0;"
         // The first focus passes over them too.
-        x.items("xhx.")
-        assert x.picks([.Enter, .Enter]) == "3;"
+        items(mut x, "xhx.")
+        assert picks(mut x, [.Enter, .Enter]) == "3;"
         // Without a row to choose it still ends.
-        x.items("hxx")
-        assert x.picks([.Enter, .Down, .Enter]) == ""
+        items(mut x, "hxx")
+        assert picks(mut x, [.Enter, .Down, .Enter]) == ""
         x.key(.Escape)
         assert x.k.open is .None
         x.close()
@@ -295,7 +295,7 @@ priv fn ground_page(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
 
 test "the wheel closes the menu of a card, and plain ground may have one" {
     provide { std.sys.Host, buk.Host, ui.WindowHost } {
-        let x = Studio.show(1100.0, 700.0, true, false, ground_page)?
+        let x = show_page(1100.0, 700.0, true, false, ground_page)?
         x.right_click(200.0, 200.0)
         assert x.there("Delete")
         x.wheel(800.0, 400.0, 300.0)
@@ -304,10 +304,10 @@ test "the wheel closes the menu of a card, and plain ground may have one" {
         x.right_click(500.0, 650.0)
         assert x.there("Paste")
         x.click_on("Paste")
-        assert x.log() == "paste;"
+        assert log(mut x) == "paste;"
         // A plain click on it does nothing, and it is no stop.
         x.click(500.0, 650.0)
-        assert x.log() == "" && x.k.open is .None
+        assert log(mut x) == "" && x.k.open is .None
         x.close()
     }
 }

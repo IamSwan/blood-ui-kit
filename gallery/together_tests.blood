@@ -57,27 +57,27 @@ priv fn together(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
     }
 }
 
-priv fn page() -> Studio needs { ui.WindowHost, buk.Host, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
-    let x = Studio.show(900.0, 600.0, true, false, together)?
+priv fn page() -> buk.Studio<State, Do> needs { ui.WindowHost, buk.Host, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let x = show_page(900.0, 600.0, true, false, together)?
     let _ = x.s.chosen.insert("rows", 0)
     x.changed()
     x
 }
 
-priv fn Studio.flip(mut x: Studio, key: str, on: bool) needs { ui.WindowHost } {
+priv fn flip(mut x: buk.Studio<State, Do>, key: str, on: bool) needs { ui.WindowHost } {
     let _ = x.s.flags.insert(key.clone(), on)
     x.changed()
 }
 
 /// The app brings a row far down into view.
-priv fn Studio.moves(mut x: Studio, key: str) needs { ui.WindowHost } {
+priv fn moves(mut x: buk.Studio<State, Do>, key: str) needs { ui.WindowHost } {
     x.k.reveal_row(key, 50)
     x.changed()
     x.rest(400)
 }
 
 /// Whole under the bar and above the edge of the window.
-priv fn Studio.in_view(x: Studio, name: str) -> bool {
+priv fn in_view(x: buk.Studio<State, Do>, name: str) -> bool {
     let r = x.at(name)
     r.h > 0.0 && r.y >= 52.0 && r.y + r.h <= 600.5
 }
@@ -87,13 +87,13 @@ test "tab brings a plain field and a search into view" {
         let x = page()?
         x.click_on("Name")
         x.key(.Tab)
-        assert x.in_view("Further") && !x.in_view("Far")
+        assert in_view(x, "Further") && !in_view(x, "Far")
         x.key(.Tab)
-        assert x.in_view("Far")
+        assert in_view(x, "Far")
         x.key(.Tab)
-        assert x.in_view("Search")
+        assert in_view(x, "Search")
         for _ in 0..3 { x.back() }
-        assert x.in_view("Name")
+        assert in_view(x, "Name")
         x.close()
     }
 }
@@ -103,14 +103,14 @@ test "a long list leaves the focus to a field beside it" {
         let x = page()?
         // The button of the row has the focus, then the field.
         x.click_on("Open")
-        assert x.log() == "opened;"
+        assert log(mut x) == "opened;"
         x.click_on("Name")
         x.typed("a")
         x.wheel(300.0, 200.0, 2000.0)
         assert x.down_in("Row") > 0.0
         x.typed("b")
         x.key(.Down)
-        assert x.text("name") == "ab"
+        assert shown(x, "name") == "ab"
         assert x.s.choice("rows", -1) == 0
         // Tab leads from the list to the field.
         x.back()
@@ -133,7 +133,7 @@ test "a list to pick from lies over a long list" {
         x.key(.Escape)
         assert x.down_in("Row") == 0.0
         // Esc only closed it, and the button has the focus again: Enter opens, Tab goes on to the list.
-        assert x.told() == ""
+        assert told(mut x) == ""
         x.key(.Enter)
         assert x.holder().contains("Search")
         x.key(.Escape)
@@ -154,24 +154,24 @@ test "rows that move under what is open do not take its focus" {
         x.key(.Enter)
         x.key(.Tab)
         x.key(.Tab)
-        x.moves("rows")
+        moves(mut x, "rows")
         x.key(.Space)
-        assert x.log() == "cleared;"
+        assert log(mut x) == "cleared;"
         x.close()
 
         // A dialog, over a list that the app makes while it is open too, and the next one.
         let y = page()?
         let _ = y.s.amounts.insert("rows-high", 450.0)
-        y.flip("asks", true)
-        y.moves("rows")
+        flip(mut y, "asks", true)
+        moves(mut y, "rows")
         y.key(.Enter)
-        assert y.log() == "yes;"
-        y.flip("late", true)
-        y.flip("asks", false)
-        y.flip("asks", true)
-        y.moves("late")
+        assert log(mut y) == "yes;"
+        flip(mut y, "late", true)
+        flip(mut y, "asks", false)
+        flip(mut y, "asks", true)
+        moves(mut y, "late")
         y.key(.Enter)
-        assert y.log() == "yes;"
+        assert log(mut y) == "yes;"
         y.close()
     }
 }
@@ -180,14 +180,14 @@ priv fn edge(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) { rows_of(s,
 
 test "rows that move under a menu do not take its focus" {
     provide { std.sys.Host, buk.Host, ui.WindowHost } {
-        let x = Studio.show(900.0, 600.0, true, false, edge)?
+        let x = show_page(900.0, 600.0, true, false, edge)?
         x.right_click(300.0, 129.0)
         assert x.there("Delete")
         // The row it is about goes far out of view, but the menu knows it.
         x.k.reveal_row("rows", 4)
         x.changed()
         x.key(.Enter)
-        assert x.log() == "menu3;"
+        assert log(mut x) == "menu3;"
         x.close()
     }
 }
@@ -196,12 +196,12 @@ test "a list in a dialog takes the focus back from a row that goes" {
     provide { std.sys.Host, buk.Host, ui.WindowHost } {
         let x = page()?
         let _ = x.s.chosen.insert("choices", 0)
-        x.flip("chooses", true)
+        flip(mut x, "chooses", true)
         // The list, then the button of its first row.
         if !x.holder().contains("Choice") { x.key(.Tab) }
         x.key(.Tab)
         assert x.holder().contains("Open")
-        x.moves("choices")
+        moves(mut x, "choices")
         x.key(.Down)
         assert x.s.choice("choices", -1) == 1
         x.close()
@@ -210,8 +210,8 @@ test "a list in a dialog takes the focus back from a row that goes" {
 
 test "esc ends a waiting key field before it closes the dialog" {
     provide { std.sys.Host, buk.Host, ui.WindowHost } {
-        let x = Studio.open(1100.0, 1090.0, true, false, .App)?
-        x.place(4)
+        let x = open_studio(1100.0, 1090.0, true, false, .App)?
+        place(mut x, 4)
         x.s.notes = true
         x.changed()
         for _ in 0..3 { x.key(.Tab) }
@@ -223,10 +223,10 @@ test "esc ends a waiting key field before it closes the dialog" {
         assert x.s.flag("dialog-waits", false) && x.s.notes
         x.key(.Escape)
         assert !x.s.flag("dialog-waits", false) && x.s.notes
-        let _ = x.log()
+        let _ = log(mut x)
         x.key(.Escape)
         assert !x.s.notes
-        assert x.log() == "cancelled;" && x.told() == ""
+        assert log(mut x) == "cancelled;" && told(mut x) == ""
         x.close()
     }
 }
@@ -239,9 +239,9 @@ test "a list leaves the focus to a field after a focused button went" {
         x.click_on("Open")
         assert !x.there("Open")
         x.click_on("Name")
-        x.moves("rows")
+        moves(mut x, "rows")
         x.typed("a")
-        assert x.text("name") == "a"
+        assert shown(x, "name") == "a"
         x.close()
     }
 }
@@ -251,9 +251,9 @@ test "a list knows its own button after the page scrolled" {
         let x = page()?
         x.wheel(20.0, 400.0, 60.0)
         x.click_on("Open")
-        assert x.log() == "opened;"
+        assert log(mut x) == "opened;"
         x.wheel(20.0, 400.0, -60.0)
-        x.moves("rows")
+        moves(mut x, "rows")
         x.key(.Down)
         assert x.s.choice("rows", -1) == 1
         x.close()
@@ -271,7 +271,7 @@ test "a picker that goes while open leaves lists their focus" {
             x.key(.Enter)
             assert x.k.open is .Some(_)
             let _ = x.s.flags.insert("picker", false)
-            x.flip("dyer", false)
+            flip(mut x, "dyer", false)
             assert x.k.open is .None
             x.click_on("Open")
             x.typed("x")
@@ -324,7 +324,7 @@ priv fn sized(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
 
 test "a resize or a notice keeps the focused control in view at once" {
     provide { std.sys.Host, buk.Host, ui.WindowHost } {
-        let x = Studio.show(1100.0, 700.0, true, false, sized)?
+        let x = show_page(1100.0, 700.0, true, false, sized)?
         x.click_on("Row 0")
         for _ in 0..24 { x.key(.Tab) }
         let name = "Row 24"
@@ -347,7 +347,7 @@ test "a resize or a notice keeps the focused control in view at once" {
 
 test "a small window is only minimised and closed" {
     provide { std.sys.Host, buk.Host, ui.WindowHost } {
-        let small = Studio.show(560.0, 420.0, true, false, sized)?
+        let small = show_page(560.0, 420.0, true, false, sized)?
         small.k.framed = true
         small.k.fixed = true
         small.changed()
@@ -359,7 +359,7 @@ test "a small window is only minimised and closed" {
         assert small.k.pane is .Some(.Minimise)
         small.close()
 
-        let normal = Studio.show(900.0, 600.0, true, false, sized)?
+        let normal = show_page(900.0, 600.0, true, false, sized)?
         normal.k.framed = true
         normal.changed()
         assert !normal.k.t.small
@@ -373,7 +373,7 @@ test "a small window is only minimised and closed" {
         assert normal.pixel(normal.pixels(), 0, 300) == normal.pixel(normal.pixels(), 3, 300)
         // The bar has its places.
         normal.click_on("Two")
-        assert normal.log() == "place1;"
+        assert log(mut normal) == "place1;"
         normal.close()
     }
 }

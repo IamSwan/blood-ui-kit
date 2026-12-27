@@ -4,9 +4,9 @@ namespace gallery
 priv const INK: u32 = 0xf6f3ee
 priv const EMPTY: u32 = 0x3a3733
 
-priv fn at(i: i64, w: f32, h: f32) -> Studio needs { ui.WindowHost, buk.Host, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
-    let x = Studio.open(w, h, true, false, .App)?
-    x.place(i)
+priv fn at(i: i64, w: f32, h: f32) -> buk.Studio<State, Do> needs { ui.WindowHost, buk.Host, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let x = open_studio(w, h, true, false, .App)?
+    place(mut x, i)
     x
 }
 
@@ -15,18 +15,18 @@ test "a stage screen" {
         let x = at(1, 1100.0, 700.0)?
         x.key(.Right)
         x.key(.Enter)
-        assert x.log() == "view1;"
+        assert log(mut x) == "view1;"
         // Tab goes from one row to the next, and each is one stop.
         x.key(.Tab)
         x.key(.Right)
         x.key(.Space)
-        assert x.log() == "set1;"
+        assert log(mut x) == "set1;"
         x.click(80.0, 84.0)
         x.key(.Enter)
-        assert x.log() == "menu0;"
+        assert log(mut x) == "menu0;"
         x.click(100.0, 119.0)
         x.click(1024.0, 82.0)
-        assert x.log() == "sub;done;"
+        assert log(mut x) == "sub;done;"
         x.close()
     }
 }
@@ -35,15 +35,15 @@ test "a page of cards" {
     provide { std.sys.Host, buk.Host, ui.WindowHost } {
         let x = at(2, 1100.0, 700.0)?
         x.key(.Enter)
-        assert x.log() == "open0;"
+        assert log(mut x) == "open0;"
         // Tab goes on to the buttons of the card.
         x.key(.Tab)
         x.key(.Enter)
-        assert x.log() == "use0;"
+        assert log(mut x) == "use0;"
         x.back()
         for _ in 0..3 { x.key(.Down) }
         x.key(.Enter)
-        assert x.log() == "open9;"
+        assert log(mut x) == "open9;"
         x.rest(400)
         assert x.down() > 0.0
         x.wheel(500.0, 500.0, -5000.0)
@@ -89,7 +89,7 @@ test "an unknown amount moves only where motion is wanted" {
 }
 
 /// The colours of the column beside the stage.
-priv fn Studio.column(mut x: Studio) -> Vec<u8> needs { ui.WindowHost } {
+priv fn column(mut x: buk.Studio<State, Do>) -> Vec<u8> needs { ui.WindowHost } {
     let all = x.pixels()
     let part = Vec.new<u8>()
     for y in 120u64..360 { for b in (y * 900 + 640) * 4..(y * 900 + 870) * 4 { part.push(all[b]) } }
@@ -100,16 +100,16 @@ test "the column beside a stage scrolls to what has the focus" {
     provide { std.sys.Host, buk.Host, ui.WindowHost } {
         let x = at(1, 900.0, 600.0)?
         x.point(5.0, 300.0)
-        let top = x.column()
+        let top = column(mut x)
         x.wheel(750.0, 250.0, 2000.0)
-        assert !same(top, x.column())
+        assert !same(top, column(mut x))
         x.wheel(750.0, 250.0, -2000.0)
-        assert same(top, x.column())
+        assert same(top, column(mut x))
         // From the dock back to the last control of the column.
         x.back()
         x.back()
         x.rest(400)
-        assert !same(top, x.column())
+        assert !same(top, column(mut x))
         x.close()
     }
 }
@@ -133,21 +133,21 @@ test "the first click on a notice arrives while a control has the focus" {
         for (place, enter) in [(1i64, "view0;"), (2, "open0;")] {
             let x = at(place, 1100.0, 700.0)?
             x.key(.Enter)
-            assert x.log() == enter
+            assert log(mut x) == enter
             x.s.notices = 1
             x.changed()
             x.click(1010.0, 76.0)
-            assert x.log() == "notice0;"
+            assert log(mut x) == "notice0;"
             x.click(930.0, 76.0)
-            assert x.log() == "later0;"
+            assert log(mut x) == "later0;"
             x.s.notices = 2
             x.changed()
             x.click(1010.0, 132.0)
-            assert x.log() == "notice1;"
+            assert log(mut x) == "notice1;"
             x.click(1010.0, 76.0)
-            assert x.log() == "notice0;"
+            assert log(mut x) == "notice0;"
             x.click(930.0, 76.0)
-            assert x.log() == "later0;"
+            assert log(mut x) == "later0;"
             x.close()
         }
     }
@@ -162,28 +162,28 @@ test "a click on an empty part of the screen takes the focus" {
                 x.changed()
                 x.key(.Escape)
                 x.ctrl(.Char { ch: 0x73 })
-                assert x.told() == "escape;save;"
+                assert told(mut x) == "escape;save;"
                 x.key(.Enter)
-                assert x.log() == enter
+                assert log(mut x) == enter
                 // Between the title and the actions, just under the bands.
                 let top = 52.0 + 56.0 * count.to_f32()
                 x.click(600.0, top + 2.0)
                 x.key(.Enter)
-                assert x.log() == ""
+                assert log(mut x) == ""
                 x.key(.Escape)
                 x.ctrl(.Char { ch: 0x73 })
-                assert x.told() == "escape;save;"
+                assert told(mut x) == "escape;save;"
                 // The page has a field in its head.
                 if place == 2 {
                     x.click(800.0, top + 30.0)
                     x.typed("x")
-                    assert x.text("page-sought") == "x"
+                    assert shown(x, "page-sought") == "x"
                     x.click(600.0, top + 2.0)
                     x.typed("y")
-                    assert x.text("page-sought") == "x"
+                    assert shown(x, "page-sought") == "x"
                     x.key(.Escape)
                     x.ctrl(.Char { ch: 0x73 })
-                    assert x.told() == "escape;save;"
+                    assert told(mut x) == "escape;save;"
                 }
                 x.close()
             }

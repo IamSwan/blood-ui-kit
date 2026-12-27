@@ -1,0 +1,260 @@
+/// A window nobody sees, for the tests of an app: it gets keys and clicks, tells what a screen reader would say, and
+/// saves pictures.
+///
+/// ```
+/// let x = buk.Studio.open(900.0, 600.0, State {}, draw)?
+/// x.click_on("Settings")
+/// assert x.there("Theme")
+/// x.close()
+/// ```
+/// Animations are off; `rest` lets time go by. A test needs `std.sys.Host`, `buk.Host` and `ui.WindowHost`.
+namespace buk
+
+/// What a message does to the state of the app.
+///
+/// ```
+/// impl buk.Tested<Do> for State {
+///     fn change(mut s: State, mut k: buk.Kit<Do>, move do: Do, mut c: ui.Cmds<buk.Msg<Do>>) { update(mut s, mut k, move do, mut c) }
+/// }
+/// ```
+pub trait Tested<M> {
+    fn change(mut s: Self, mut k: buk.Kit<M>, move m: M, mut c: ui.Cmds<buk.Msg<M>>) from {}
+}
+
+pub linear struct Studio<S, M> {
+    pub sh: ui.Window
+    pub k: buk.Kit<M>
+    pub w: ui.Scene<buk.Msg<M>>
+    pub s: S
+    now: u64
+    draw: fn(S, buk.Kit<M>, mut ui.View<buk.Msg<M>>) -> ()
+    /// What stands in for the clipboard of the system.
+    pub clip: str = ""
+}
+
+/// `large` draws at 200 percent.
+pub fn Studio.open<S: buk.Tested<M>, M: std.Clone + std.Storable + std.Portable>(
+    width: f32,
+    height: f32,
+    move s: S,
+    draw: fn(S, buk.Kit<M>, mut ui.View<buk.Msg<M>>) -> (),
+    dark: bool = true,
+    large: bool = false,
+) -> buk.Studio<S, M> needs { ui.WindowHost, buk.Host, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let files = buk.font_files()?
+    let sh = ui.Window.open(width, height, "studio", .Dark, .Headless { scale: if large { ui.BackingScale.Retina2x } else { ui.BackingScale.Scale1x }, min_w_pt: 0.0, min_h_pt: 0.0 })
+    for i in 0..files.len() { let _ = sh.font(ui.FACE_USER + i.to_u8(), files[i], 0) }
+    buk.Studio { sh: move sh, k: buk.Kit.new<M>(dark, true, width, height), w: ui.Scene.open<buk.Msg<M>>(4096, width, height), s: move s, now: 500000000, draw }
+}
+
+
+pub fn Studio.close<S: buk.Tested<M>, M: std.Clone + std.Storable + std.Portable>(move x: buk.Studio<S, M>) needs { ui.WindowHost } {
+    let Studio { sh, k, .. } = move x
+    k.close()
+    sh.close()
+}
+
+pub fn Studio.input<S: buk.Tested<M>, M: std.Clone + std.Storable + std.Portable>(mut x: buk.Studio<S, M>, i: ui.Input, button: ui.Button = .Left) {
+    let d = x.draw
+    buk.feed(mut x.w, mut x.s, mut x.k, i, ui.engine.InputMeta { button }, { s, k, mut v => d(s, k, mut v) }, { mut s, mut k, move m, mut c => s.change(mut k, move m, mut c) })
+}
+
+/// Time goes by.
+pub fn Studio.rest<S: buk.Tested<M>, M: std.Clone + std.Storable + std.Portable>(mut x: buk.Studio<S, M>, ms: u64) needs { ui.WindowHost } {
+    for _ in 0..6 {
+        x.now += ms * 1000000 / 6
+        x.input(.Tick { now_ns: x.now })
+        x.frame()
+    }
+}
+
+pub fn Studio.frame<S: buk.Tested<M>, M: std.Clone + std.Storable + std.Portable>(mut x: buk.Studio<S, M>) needs { ui.WindowHost } {
+    let d = x.draw
+    buk.picture(x.s, mut x.k, mut x.w, mut x.sh, { s, k, mut v => d(s, k, mut v) })
+    let copied = x.k.clip.with { mut c => std.mem.replace(mut c, .None) }
+    if copied is .Some(text) { x.clip = move text }
+    let pastes = x.k.paste.with { mut p => std.mem.replace(mut p, false) }
+    if pastes { x.input(.Commit { text: x.clip.clone() }) }
+}
+
+pub fn Studio.key<S: buk.Tested<M>, M: std.Clone + std.Storable + std.Portable>(mut x: buk.Studio<S, M>, key: ui.KeyIn, mods: ui.Mods = ui.Mods {}) needs { ui.WindowHost } {
+    x.input(.Key { key, mods })
+    x.rest(20)
+}
+
+pub fn Studio.typed<S: buk.Tested<M>, M: std.Clone + std.Storable + std.Portable>(mut x: buk.Studio<S, M>, text: str) needs { ui.WindowHost } {
+    x.input(.Commit { text: text.clone() })
+    x.rest(20)
+}
+
+pub fn Studio.point<S: buk.Tested<M>, M: std.Clone + std.Storable + std.Portable>(mut x: buk.Studio<S, M>, px: f32, py: f32) needs { ui.WindowHost } {
+    x.input(.Move { x: px, y: py })
+    x.rest(20)
+}
+
+pub fn Studio.click<S: buk.Tested<M>, M: std.Clone + std.Storable + std.Portable>(mut x: buk.Studio<S, M>, px: f32, py: f32) needs { ui.WindowHost } {
+    x.input(.Move { x: px, y: py })
+    x.input(.Down { x: px, y: py })
+    x.input(.Up { x: px, y: py })
+    x.rest(20)
+}
+
+/// A key with Ctrl, which the engine calls `cmd` on Windows.
+pub fn Studio.ctrl<S: buk.Tested<M>, M: std.Clone + std.Storable + std.Portable>(mut x: buk.Studio<S, M>, key: ui.KeyIn, shift: bool = false) needs { ui.WindowHost } { x.key(key, ui.Mods { cmd: true, shift }) }
+
+pub fn Studio.back<S: buk.Tested<M>, M: std.Clone + std.Storable + std.Portable>(mut x: buk.Studio<S, M>) needs { ui.WindowHost } { x.key(.Tab, ui.Mods { shift: true }) }
+
+/// From one place to another with the button down.
+pub fn Studio.drag<S: buk.Tested<M>, M: std.Clone + std.Storable + std.Portable>(mut x: buk.Studio<S, M>, from: (f32, f32), to: (f32, f32)) needs { ui.WindowHost } {
+    x.input(.Move { x: from.0, y: from.1 })
+    x.input(.Down { x: from.0, y: from.1 })
+    x.rest(20)
+    x.input(.Move { x: (from.0 + to.0) / 2.0, y: (from.1 + to.1) / 2.0 })
+    x.input(.Move { x: to.0, y: to.1 })
+    x.rest(20)
+    x.input(.Up { x: to.0, y: to.1 })
+    x.rest(20)
+}
+
+/// What a screen reader calls by this name, and where it is.
+pub fn Studio.find<S: buk.Tested<M>, M: std.Clone + std.Storable + std.Portable>(x: buk.Studio<S, M>, name: str) -> Option<(ui.Id, ui.Rect)> {
+    let bytes = x.w.a11y.curr.name_bytes()
+    let ids = x.w.slab.v.decl.id[0..]
+    for i in 0..ids.len {
+        let .Some(n) = x.w.a11y.node(ids[i]) else { continue }
+        if n.label_len.to_u64() != name.len { continue }
+        let from = n.label_at.to_u64()
+        let same = true
+        for j in 0..name.len { if bytes[from + j] != name.byte(j) { same = false } }
+        if same { return .Some((ids[i], x.w.rect_of(ids[i]) ?? n.bounds)) }
+    }
+    .None
+}
+
+pub fn Studio.there<S: buk.Tested<M>, M: std.Clone + std.Storable + std.Portable>(x: buk.Studio<S, M>, name: str) -> bool { x.find(name) is .Some(_) }
+
+/// The place of it; nowhere when there is none.
+pub fn Studio.at<S: buk.Tested<M>, M: std.Clone + std.Storable + std.Portable>(x: buk.Studio<S, M>, name: str) -> ui.Rect { if x.find(name) is .Some((_, r)) { r } else { ui.Rect { x: -1.0, y: -1.0, w: 0.0, h: 0.0 } } }
+
+/// For a look while a test is written.
+pub fn Studio.where<S: buk.Tested<M>, M: std.Clone + std.Storable + std.Portable>(x: buk.Studio<S, M>, name: str) -> str {
+    let r = x.at(name)
+    "$name ${r.x.to_i64()},${r.y.to_i64()} ${r.w.to_i64()}x${r.h.to_i64()}"
+}
+
+/// What has the focus, for the same.
+pub fn Studio.holder<S: buk.Tested<M>, M: std.Clone + std.Storable + std.Portable>(x: buk.Studio<S, M>) -> str { x.w.a11y.speak(x.w.focused()) }
+
+/// What a screen reader says of it.
+pub fn Studio.speaks<S: buk.Tested<M>, M: std.Clone + std.Storable + std.Portable>(x: buk.Studio<S, M>, name: str) -> str { if x.find(name) is .Some((id, _)) { x.w.a11y.speak(id) } else { "" } }
+
+pub fn Studio.click_on<S: buk.Tested<M>, M: std.Clone + std.Storable + std.Portable>(mut x: buk.Studio<S, M>, name: str) needs { ui.WindowHost } {
+    let r = x.at(name)
+    x.click(r.x + r.w / 2.0, r.y + r.h / 2.0)
+}
+
+/// The other button of the mouse.
+pub fn Studio.right_click<S: buk.Tested<M>, M: std.Clone + std.Storable + std.Portable>(mut x: buk.Studio<S, M>, px: f32, py: f32) needs { ui.WindowHost } {
+    x.input(.Move { x: px, y: py })
+    x.input(.Down { x: px, y: py }, .Right)
+    x.input(.Up { x: px, y: py }, .Right)
+    x.rest(20)
+}
+
+pub fn Studio.wheel<S: buk.Tested<M>, M: std.Clone + std.Storable + std.Portable>(mut x: buk.Studio<S, M>, px: f32, py: f32, dy: f32) needs { ui.WindowHost } {
+    x.input(.Move { x: px, y: py })
+    x.input(.Wheel { x: px, y: py, dy })
+    x.rest(400)
+}
+
+/// The whole window, 4 bytes for a point: blue, green, red, alpha.
+pub fn Studio.pixels<S: buk.Tested<M>, M: std.Clone + std.Storable + std.Portable>(mut x: buk.Studio<S, M>) -> Vec<u8> needs { ui.WindowHost } {
+    x.frame()
+    let all: Vec<u8> = []
+    let n = (x.k.size.w * x.k.size.h).to_u64() * 4
+    for _ in 0..n { all.push(0u8) }
+    x.sh.read_pixels(mut all[0..])
+    all
+}
+
+/// 0xRRGGBB of one point.
+pub fn Studio.pixel<S: buk.Tested<M>, M: std.Clone + std.Storable + std.Portable>(x: buk.Studio<S, M>, all: Vec<u8>, px: u64, py: u64) -> u32 {
+    let at = (py * x.k.size.w.to_u64() + px) * 4
+    (all[at + 2].to_u32() << 16) | (all[at + 1].to_u32() << 8) | all[at].to_u32()
+}
+
+/// The whole tree of a screen reader, a line for each.
+pub fn Studio.heard<S: buk.Tested<M>, M: std.Clone + std.Storable + std.Portable>(x: buk.Studio<S, M>) -> str {
+    let out = ""
+    let ids = x.w.slab.v.decl.id[0..]
+    for i in 0..ids.len {
+        let s = x.w.a11y.speak(ids[i])
+        if s != "" && s != "group" { out.push(s); out.push("\n") }
+    }
+    out
+}
+
+/// How far what scrolls is down, where only one thing does.
+pub fn Studio.down<S: buk.Tested<M>, M: std.Clone + std.Storable + std.Portable>(x: buk.Studio<S, M>) -> f32 {
+    x.k.areas.with { mut m =>
+        let down: f32 = 0.0
+        for id in m.keys_view()[0..] { if m.get_view(id) is .Some(a) { if a.there && a.most > 0.0 { down = a.down } } }
+        down
+    }
+}
+
+/// How far text of several lines is down in its box.
+pub fn Studio.typed_down<S: buk.Tested<M>, M: std.Clone + std.Storable + std.Portable>(x: buk.Studio<S, M>, id: ui.Id) -> f32 { x.k.typed.with { mut m => if m.get_view(id) is .Some(e) { e.down } else { -1.0 } } }
+
+/// The app sets something by itself.
+pub fn Studio.changed<S: buk.Tested<M>, M: std.Clone + std.Storable + std.Portable>(mut x: buk.Studio<S, M>) needs { ui.WindowHost } {
+    x.w.invalidate()
+    x.rest(300)
+}
+
+pub fn Studio.shot<S: buk.Tested<M>, M: std.Clone + std.Storable + std.Portable>(mut x: buk.Studio<S, M>, dir: str, name: str) -> bool needs { ui.WindowHost } {
+    x.rest(400)
+    x.sh.screenshot("$dir/$name.png")
+}
+
+/// How far down the list with this name is.
+pub fn Studio.down_in<S: buk.Tested<M>, M: std.Clone + std.Storable + std.Portable>(x: buk.Studio<S, M>, name: str) -> f32 {
+    let .Some((id, _)) = x.find(name) else { return -1.0 }
+    x.k.areas.with { mut m => if m.get_cloned(id.child("content")) is .Some(a) { a.down } else { -1.0 } }
+}
+
+/// The pointer goes down, moves and comes up, each by itself.
+pub fn Studio.press<S: buk.Tested<M>, M: std.Clone + std.Storable + std.Portable>(mut x: buk.Studio<S, M>, at: (f32, f32)) needs { ui.WindowHost } {
+    x.input(.Move { x: at.0, y: at.1 })
+    x.input(.Down { x: at.0, y: at.1 })
+    x.rest(20)
+}
+
+pub fn Studio.release<S: buk.Tested<M>, M: std.Clone + std.Storable + std.Portable>(mut x: buk.Studio<S, M>, at: (f32, f32)) needs { ui.WindowHost } {
+    x.input(.Up { x: at.0, y: at.1 })
+    x.rest(20)
+}
+
+/// A key that is held down.
+pub fn Studio.held_down<S: buk.Tested<M>, M: std.Clone + std.Storable + std.Portable>(mut x: buk.Studio<S, M>, key: ui.KeyIn, times: u64) needs { ui.WindowHost } {
+    x.key(key)
+    let d = x.draw
+    for _ in 1..times {
+        buk.feed(mut x.w, mut x.s, mut x.k, .Key { key, mods: ui.Mods {} }, ui.engine.InputMeta { repeat: true }, { s, k, mut v => d(s, k, mut v) }, { mut s, mut k, move m, mut c => s.change(mut k, move m, mut c) })
+        x.rest(20)
+    }
+}
+
+/// The editor of a colour, when one is open.
+pub fn Studio.editor<S: buk.Tested<M>, M: std.Clone + std.Storable + std.Portable>(x: buk.Studio<S, M>) -> Option<ui.Rect> {
+    if x.k.open is .None { return .None }
+    let shades = x.k.first.with { mut f => f }
+    let .Some(r) = x.w.rect_of(shades) else { return .None }
+    .Some(ui.Rect { x: r.x - 12.0, y: r.y - 12.0, w: 264.0, h: 246.0 })
+}
+
+pub fn Studio.size<S: buk.Tested<M>, M: std.Clone + std.Storable + std.Portable>(mut x: buk.Studio<S, M>, w: f32, h: f32) needs { ui.WindowHost } {
+    x.sh.set_logical_size(w.to_u32(), h.to_u32())
+    x.input(.Resize { width: w, height: h })
+    x.rest(300)
+}
