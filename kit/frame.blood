@@ -11,6 +11,14 @@ const WS_MAXIMIZEBOX: i64 = 0x10000
 const WS_THICKFRAME: i64 = 0x40000
 const WM_NCHITTEST: u32 = 0x84
 const WM_CLOSE: u32 = 0x10
+const WM_CANCELMODE: u32 = 0x1F
+const WM_GETMINMAXINFO: u32 = 0x24
+const WM_NCLBUTTONDOWN: u32 = 0xA1
+const WM_MOUSEMOVE: u32 = 0x200
+const WM_LBUTTONUP: u32 = 0x202
+const WM_CAPTURECHANGED: u32 = 0x215
+const WM_NCRBUTTONUP: u32 = 0xA5
+const WM_POPUPSYSTEMMENU: u32 = 0x313
 const WM_KEYDOWN: u32 = 0x100
 const WM_KEYUP: u32 = 0x101
 const VK_APPS: u64 = 0x5D
@@ -38,6 +46,11 @@ pub extern service Frame {
     @target(os: "windows") priv fn dpi(hwnd: u64) -> u32 = "GetDpiForWindow"
     @target(os: "windows") priv fn client_rect(hwnd: u64, mut r: buk.WinRect) -> i32 = "GetClientRect"
     @target(os: "windows") priv fn to_client(hwnd: u64, mut p: buk.WinPoint) -> i32 = "ScreenToClient"
+    @target(os: "windows") priv fn window_rect(hwnd: u64, mut r: buk.WinRect) -> i32 = "GetWindowRect"
+    @target(os: "windows") priv fn cursor(mut p: buk.WinPoint) -> i32 = "GetCursorPos"
+    @target(os: "windows") priv fn capture(hwnd: u64) -> u64 = "SetCapture"
+    @target(os: "windows") priv fn release() -> i32 = "ReleaseCapture"
+    @target(os: "windows") priv fn ask(hwnd: u64, msg: u32, wp: u64, @ptr mut lp: [i32]) -> i64 = "SendMessageW"
     @target(os: "windows") priv fn get_long(hwnd: u64, i: i32) -> i64 = "GetWindowLongPtrW"
     @target(os: "windows") priv fn set_long(hwnd: u64, i: i32, v: i64) -> i64 = "SetWindowLongPtrW"
     @target(os: "windows") priv fn set_pos(hwnd: u64, after: u64, x: i32, y: i32, w: i32, h: i32, flags: u32) -> i32 = "SetWindowPos"
@@ -48,6 +61,29 @@ pub extern service Frame {
     @target(os: "windows") priv fn post(hwnd: u64, msg: u32, wp: u64, lp: i64) -> i32 = "PostMessageW"
 }
 
+/// Which edges a place of the frame moves: left, right, top, bottom.
+priv fn edges(hit: u64) -> (bool, bool, bool, bool) {
+    (hit == 10 || hit == 13 || hit == 16, hit == 11 || hit == 14 || hit == 17, hit >= 12 && hit <= 14, hit >= 15 && hit <= 17)
+}
+
+/// Moves the held edges to the pointer, no further than the smallest size of the window.
+priv fn size_to(hwnd: u64, hit: u64, dx: i32, dy: i32) needs { buk.Frame } {
+    let r = buk.WinRect { left: 0, top: 0, right: 0, bottom: 0 }
+    let p = buk.WinPoint { x: 0, y: 0 }
+    let _ = Frame.window_rect(hwnd, mut r)
+    let _ = Frame.cursor(mut p)
+    // MINMAXINFO: the smallest size is its fourth point.
+    let least = [0i32; 10]
+    let _ = Frame.ask(hwnd, WM_GETMINMAXINFO, 0, mut least)
+    let (left, right, top, bottom) = edges(hit)
+    if left { r.left = std.num.min(p.x - dx, r.right - least[6]) }
+    if right { r.right = std.num.max(p.x - dx, r.left + least[6]) }
+    if top { r.top = std.num.min(p.y - dy, r.bottom - least[7]) }
+    if bottom { r.bottom = std.num.max(p.y - dy, r.top + least[7]) }
+    // Neither activated nor moved in the order of windows.
+    let _ = Frame.set_pos(hwnd, 0, r.left, r.top, r.right - r.left, r.bottom - r.top, 0x14)
+}
+
 /// Beside the engine's own answer to where the pointer is. The engine takes the buttons of the window to be 46 by 32
 /// points, but those of the kit are controls in its bar, so what lies there belongs to the page. `data` is how wide
 /// the buttons are in points, and 65536 more for a window of one size, which no edge resizes.
@@ -56,6 +92,37 @@ pub extern service Frame {
 fn frame_proc(hwnd: u64, msg: u32, wp: u64, lp: i64, _id: u64, data: u64) -> i64 needs { buk.Frame } {
     // The engine does not know the Menu key. Shift and F10 do the same, so it passes as that.
     let wp = if (msg == WM_KEYDOWN || msg == WM_KEYUP) && wp == VK_APPS { VK_F10 } else { wp }
+    // While the system sizes a window, the app stands still. The kit moves the edge itself, so that every step is drawn.
+    if msg == WM_NCLBUTTONDOWN && wp >= 10 && wp <= 17 && data < 65536 {
+        let r = buk.WinRect { left: 0, top: 0, right: 0, bottom: 0 }
+        let p = buk.WinPoint { x: 0, y: 0 }
+        let _ = Frame.window_rect(hwnd, mut r)
+        let _ = Frame.cursor(mut p)
+        // How far the pointer is from the edge it holds.
+        let (left, right, top, bottom) = edges(wp)
+        let dx = if left { p.x - r.left } else if right { p.x - r.right } else { 0 }
+        let dy = if top { p.y - r.top } else if bottom { p.y - r.bottom } else { 0 }
+        let held = data | (wp << 20) | ((dx + 0x4000).to_u64() << 32) | ((dy + 0x4000).to_u64() << 48)
+        let _ = Frame.subclass(hwnd, Frame.proc(), 1, held)
+        let _ = Frame.capture(hwnd)
+        return 0
+    }
+    if (data >> 20) & 31 != 0 {
+        if msg == WM_MOUSEMOVE {
+            size_to(hwnd, (data >> 20) & 31, ((data >> 32) & 0xffff).to_i32() - 0x4000, ((data >> 48) & 0xffff).to_i32() - 0x4000)
+            return 0
+        }
+        if msg == WM_LBUTTONUP || msg == WM_CAPTURECHANGED || msg == WM_CANCELMODE {
+            let _ = Frame.subclass(hwnd, Frame.proc(), 1, data & 0x1ffff)
+            if msg != WM_CAPTURECHANGED { let _ = Frame.release() }
+            return 0
+        }
+    }
+    // The engine keeps the right button to itself. This asks for the menu of the window, at the pointer.
+    if msg == WM_NCRBUTTONUP && wp == HTCAPTION.to_u64() {
+        let _ = Frame.post(hwnd, WM_POPUPSYSTEMMENU, 0, lp)
+        return 0
+    }
     let at = Frame.next(hwnd, msg, wp, lp)
     if msg != WM_NCHITTEST { return at }
     if at == 8 || at == 9 || at == 20 {

@@ -87,7 +87,9 @@ fn State.choice(s: State, key: str, first: i64) -> i64 { s.chosen.get_cloned(key
 
 fn draw(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
     let app = v.open_col("app", ui.Box { h: .Fill })
-    buk.bar(k, mut v, buk.Bar { name: "Gallery", current: s.place }, ["Widgets", "Stage", "Page", "Settings", "Text", "Lists"], { i => .Place { i } }) { mut v =>
+    // The small window has no room for the places.
+    let places: [str] = if k.t.small { [] } else { ["Widgets", "Stage", "Page", "Settings", "Text", "Lists"] }
+    buk.bar(k, mut v, buk.Bar { name: "Gallery", current: s.place }, places, { i => .Place { i } }) { mut v =>
         buk.button(k, mut v, "theme", buk.Button { text: if k.t.dark { "Light" } else { "Dark" }, kind: .Quiet }, .Theme { i: if k.t.dark { 1 } else { 2 } })
     }
     if s.notices > 0 { sample_notices(s, k, mut v) }
