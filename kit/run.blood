@@ -671,8 +671,9 @@ priv fn Kit.mind_window<M>(mut k: buk.Kit<M>, mut sh: ui.Window, mut w: ui.Scene
         k.looked = w.now_ns
         let (dark, still) = system_looks()
         if k.follows && dark != k.t.dark { k.set_dark(mut sh, mut w, dark) }
-        if still != k.t.still {
-            k.t = buk.Tokens.new(k.t.dark, still, k.size.w, k.size.h)
+        if still != k.system_still {
+            k.system_still = still
+            k.keep_still()
             w.invalidate()
         }
     }

@@ -118,6 +118,9 @@ pub linear struct Kit<M> {
     looked: u64 = 0
     /// The theme the app asks for.
     dark: Option<bool> = .None
+    /// Reduced motion, as the app asks for it and as the system last said.
+    still: bool = false
+    system_still: bool = false
     /// What a button of the window asked for.
     pane: Option<buk.Pane> = .None
     pub texts: buk.Texts = buk.Texts {}
@@ -207,6 +210,7 @@ pub linear struct Kit<M> {
 pub fn Kit.new<M: std.Portable>(dark: bool, still: bool, width: f32, height: f32) -> buk.Kit<M> {
     buk.Kit {
         t: buk.Tokens.new(dark, still, width, height)
+        system_still: still
         size: ui.Size { w: width, h: height }
         notes: std.sync.Mutex.new(Map.new<ui.Id, buk.Note>())
         stops: Map.new<ui.Id, ui.Id>()
@@ -314,6 +318,20 @@ pub fn Kit.close_asked<M>(mut k: buk.Kit<M>) -> bool {
 pub fn Kit.want_dark<M>(mut k: buk.Kit<M>, dark: bool) {
     k.follows = false
     k.dark = .Some(dark)
+}
+
+/// Reduces the motion for a switch of the app, also when the system does not ask for it. With false the system decides alone.
+pub fn Kit.want_still<M>(mut k: buk.Kit<M>, still: bool) {
+    k.still = still
+    k.keep_still()
+}
+
+fn Kit.keep_still<M>(mut k: buk.Kit<M>) {
+    let still = k.still || k.system_still
+    if still != k.t.still {
+        k.t.still = still
+        k.stale = true
+    }
 }
 
 /// The theme is that of the system again.

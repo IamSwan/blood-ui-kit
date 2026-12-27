@@ -50,6 +50,7 @@ children, as text, or as an image. A widget only one app uses stays in that app 
 | Member | What it does |
 |---|---|
 | `want_dark(bool)`, `follow_system()` | The theme. It follows the system until the first. |
+| `want_still(bool)` | A switch of the app for reduced motion. The motion is reduced when the app or the system asks for it. |
 | `t` | The tokens for the theme and size of the window; `t.still` is reduced motion. |
 | `shown` | False while the window is minimised or hidden. |
 | `asks_close`, `close_asked()` | With the first set, closing the window only makes the second true once. The app hides the window or ends with `Cmds.quit`. The end of the Windows session always ends it. |

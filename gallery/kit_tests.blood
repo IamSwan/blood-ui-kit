@@ -311,3 +311,20 @@ test "the wheel closes the menu of a card, and plain ground may have one" {
         x.close()
     }
 }
+
+test "motion is reduced when the app or the system asks for it" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = toaster()?
+        x.k.system_still = false
+        x.k.want_still(true)
+        assert x.k.t.still
+        x.k.want_still(false)
+        assert !x.k.t.still
+        // The system asks for it: the switch of the app does not take it back.
+        x.k.system_still = true
+        x.k.want_still(true)
+        x.k.want_still(false)
+        assert x.k.t.still
+        x.close()
+    }
+}
