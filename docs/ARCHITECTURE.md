@@ -63,6 +63,7 @@ children, as text, or as an image. A widget only one app uses stays in that app 
 | `size` | The size of the window. |
 | `shown` | False while the window is minimised or hidden. |
 | `turn_every`, `again` | The longest time between turns in ms (0 is a second); one more turn at once. |
+| `calm` | A turn draws nothing by itself: the app calls `redraw` in `turn` when it changed something. For many turns a second. |
 | `redraw()`, `frames` | Draw again; how many pictures were shown. |
 | `asks_close`, `close_asked()` | With the first set, closing the window only makes the second true once. The app hides the window or ends with `Cmds.quit`. The end of the Windows session always ends it. |
 | `toast`, `toast_with`, `toast_undo`, `drop_undo` | A short message, with a button, with "Undo". |
