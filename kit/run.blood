@@ -332,13 +332,17 @@ pub fn Kit.run_hearing<S, M: std.Clone + std.Storable>(
             }
         }
         let kind = w.step_host_with(s, mut sh) { s, mut v => whole(s, k, mut v, draw) }
-        hear(mut w, !(kind is .Idle | .Paint))
         let drew = !(kind is .Idle) || sh.has_pending_submit()
-        if !w.a11y.update.is_empty() { ui.engine.Backend.access(mut sh, w.a11y) }
+        // Input can draw a frame of its own, before this one.
+        let new = n > 0 || !(kind is .Idle)
+        if new {
+            hear(mut w, !(kind is .Idle | .Paint))
+            if !w.a11y.update.is_empty() { ui.engine.Backend.access(mut sh, w.a11y) }
+        }
         let _ = sh.present(mut w, kind, w.wants_frame())
         if drew && !sh.has_pending_submit() { k.frames += 1 }
         k.mind_input(mut sh, w)
-        if k.framed {
+        if new && k.framed {
             let high = k.bar_high.with { mut h => h }
             frame_holes(sh, w, high, mut k.holes)
         }
