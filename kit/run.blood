@@ -339,7 +339,9 @@ pub fn Kit.run_hearing<S, M: std.Clone + std.Storable>(
             hear(mut w, !(kind is .Idle | .Paint))
             if !w.a11y.update.is_empty() { ui.engine.Backend.access(mut sh, w.a11y) }
         }
-        let _ = sh.present(mut w, kind, w.wants_frame())
+        // A frame that shows nothing new still costs the graphics driver its time.
+        let active = w.wants_frame()
+        if drew || sh.needs_active_disarm(active) { let _ = sh.present(mut w, kind, active) }
         if drew && !sh.has_pending_submit() { k.frames += 1 }
         k.mind_input(mut sh, w)
         if new && k.framed {
