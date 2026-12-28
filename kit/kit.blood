@@ -114,6 +114,9 @@ pub linear struct Kit<M> {
     pub turn_every: u64 = 0
     /// Set in `turn`, it comes again at once, for that one time: more waits to be read than one turn should take.
     pub again: bool = false
+    /// The window is drawn again after every `turn`, as that may have changed anything. With this it is not: `turn` calls
+    /// `redraw` when it did. For an app whose turns come many times a second.
+    pub calm: bool = false
     /// How many pictures the window has shown.
     pub frames: u64 = 0
     closing: bool = false
