@@ -315,7 +315,7 @@ pub fn Kit.run_hearing<S, M: std.Clone + std.Storable>(
         // The sink of the scene asks for a drawing by itself.
         let calm = k.calm
         let sink = if calm { ui.Cmds.new<buk.Msg<M>>() } else { ui.dispatch_prepare(mut w) }
-        k.again = false
+        k.at_once = false
         turn(mut s, mut k, mut sh, mut sink)
         if !calm { ui.dispatch_commit(mut w, move sink) }
         else if !sink.is_empty() {
@@ -376,7 +376,7 @@ priv fn Kit.mind_input<M>(mut k: buk.Kit<M>, mut sh: ui.Window, w: ui.Scene<buk.
 /// How long the loop may sleep, in milliseconds.
 priv fn Kit.patience<M>(k: buk.Kit<M>, w: ui.Scene<buk.Msg<M>>) -> u64 {
     let more = k.late.with { mut l => l.len() > 0 }
-    if more || k.again { return 0 }
+    if more || k.at_once { return 0 }
     if w.wants_frame_now() { return if k.turn_every > 0 { std.num.min(16u64, k.turn_every) } else { 16 } }
     let due: u64 = w.now_ns + 1000000000
     if w.next_deadline_ns() is .Some(t) { due = std.num.min(due, t) }

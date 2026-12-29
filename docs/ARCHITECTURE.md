@@ -41,7 +41,7 @@ children, as text, or as an image. A widget only one app uses stays in that app 
 - **The events of the system.** `buk.run_hearing` is `buk.run` with one closure more, `heard`. It gets each event of the window first,
   and what it answers true for the kit never sees. A terminal takes every key this way, Tab and Esc too. It must let through what
   is not a key it uses, the pointer above all.
-- **Much to read.** When a thread has more for the app than one turn should take, `turn` sets `k.again` and comes again at once, that one time. Input and
+- **Much to read.** When a thread has more for the app than one turn should take, `turn` sets `k.at_once` and comes again at once, that one time. Input and
   the frame go between. `k.redraw()` draws the window when something changed without a message. `k.frames` counts the pictures shown.
 - **A bar that grows.** `buk.BAR` is the height of `bar`. `tab_bar` can be higher; the kit then drags the window by all of it. An
   app that lays out by itself asks `tab_bar_height` in `turn`, which has the fonts (`draw` has not), and keeps the answer in its state.
@@ -62,7 +62,7 @@ children, as text, or as an image. A widget only one app uses stays in that app 
 | `t` | The tokens for the theme and size of the window; `t.still` is reduced motion. |
 | `size` | The size of the window. |
 | `shown` | False while the window is minimised or hidden. |
-| `turn_every`, `again` | The longest time between turns in ms (0 is a second); one more turn at once. |
+| `turn_every`, `at_once` | The longest time between turns in ms (0 is a second); one more turn at once. |
 | `calm` | A turn draws nothing by itself: the app calls `redraw` in `turn` when it changed something. For many turns a second. |
 | `redraw()`, `frames` | Draw again; how many pictures were shown. |
 | `asks_close`, `close_asked()` | With the first set, closing the window only makes the second true once. The app hides the window or ends with `Cmds.quit`. The end of the Windows session always ends it. |
