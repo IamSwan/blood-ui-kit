@@ -668,6 +668,7 @@ fn Kit.mind_shades<M>(mut k: buk.Kit<M>, mut sh: ui.Window, mut w: ui.Scene<buk.
         let px = Vec.new<u8>()
         for _ in 0u64..4 { for x in 0u64..240 { dot(mut px, buk.Hsv { h: (x.to_f32() + 0.5) * 1.5, s: 1.0, v: 1.0 }.rgb()) } }
         k.hues = sh.upload_image(px[0..], 240, 4)
+        k.again = true
         w.invalidate()
     }
     if hue == k.shades_hue && !k.shades.is_none() { return }
@@ -682,6 +683,7 @@ fn Kit.mind_shades<M>(mut k: buk.Kit<M>, mut sh: ui.Window, mut w: ui.Scene<buk.
     }
     k.shades = sh.replace_image(k.shades, px[0..], 240, 148)
     k.shades_hue = hue
+    k.again = true
     w.invalidate()
 }
 

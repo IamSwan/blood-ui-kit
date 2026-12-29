@@ -223,6 +223,8 @@ fn Kit.tell_late<S, M: std.Clone + std.Storable>(
             sent = true
         }
         if all.len() == 0 && !sent { break }
+        // Not for what the app sends itself from `turn`, which may be every time.
+        if all.len() > 0 { k.again = true }
         w.invalidate()
     }
 }
@@ -241,6 +243,30 @@ pub fn picture<S, M: std.Clone + std.Storable>(
     let _ = sh.present_offscreen(mut w, kind, false)
     k.mind_shades(mut sh, mut w)
     k.mind_pictures(mut sh, mut w)
+}
+
+/// Under Wayland the wait also ends when the compositor answers the picture that was just shown: no event, and nothing is
+/// due. The turn after it shows a picture, which brings the next answer, so a window would draw at the rate of the screen
+/// for good. At `rest` the kit sleeps on instead. Gives the number of events, and whether anything called for the turn.
+priv fn wait_for<M>(
+    mut sh: ui.Window,
+    mut w: ui.Scene<buk.Msg<M>>,
+    mut events: [ui.engine.HostEvent],
+    wait: u64,
+    rest: bool,
+) -> (u64, bool) needs { ui.WindowHost } {
+    let until = ui.WindowHost.now_ns() + wait * 1000000
+    // The shell answers some resizes and ticks by itself, inside the wait, with a frame of its own.
+    let frames = w.frames
+    let left = wait
+    loop {
+        let n = sh.poll_window(left, mut events, mut w, ui.OutlineText {})
+        if n > 0 || w.frames != frames { return (n, true) }
+        let now = ui.WindowHost.now_ns()
+        if now >= until { return (0, true) }
+        if !rest { return (0, false) }
+        left = (until - now) / 1000000 + 1
+    }
 }
 
 /// Runs a window until it closes.
@@ -273,9 +299,15 @@ pub fn Kit.run_hearing<S, M: std.Clone + std.Storable>(
     let none = ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 }
     let events = [none; 32]
     let wait: u64 = 0
+    let linux = std.os.target_os() == 0
+    // Whether the next wait ends only with an event or with its time.
+    let rest = false
     buk.Host.window_is(sh.core.host_handle())
     while !w.quit {
-        let n = sh.poll_window(wait, mut events, mut w, ui.OutlineText {})
+        let (n, called) = if linux { wait_for(mut sh, mut w, mut events, wait, rest) } else {
+            (sh.poll_window(wait, mut events, mut w, ui.OutlineText {}), true)
+        }
+        k.again = false
         let alive = true
         for i in 0..n {
             if heard(mut s, mut k, mut sh, events[i]) { continue }
@@ -356,6 +388,9 @@ pub fn Kit.run_hearing<S, M: std.Clone + std.Storable>(
             frame_holes(sh, w, high, mut k.holes)
         }
         wait = k.patience(w)
+        // A turn that something called for has one more after it, as ever: what `draw` asked for is done in that one.
+        // After a turn that nothing called for and that changed nothing, the window is at rest.
+        rest = !called && !k.again && !w.wants_frame_now()
     }
     buk.Host.window_is(0)
 }
@@ -392,6 +427,7 @@ fn Kit.mind_size<M>(mut k: buk.Kit<M>, mut w: ui.Scene<buk.Msg<M>>) {
     if size.w != k.size.w || size.h != k.size.h {
         k.size = size
         k.t = buk.Tokens.of(k.t.theme, k.t.still, size.w, size.h)
+        k.again = true
         w.invalidate()
     }
 }
@@ -481,7 +517,10 @@ pub fn Kit.settle<M: std.Clone + std.Storable>(mut k: buk.Kit<M>, mut w: ui.Scen
     let moving = k.moves.with { mut m => std.mem.replace(mut m, false) }
     if moving { changed = true }
     k.same_text = false
-    if changed { w.invalidate() }
+    if changed {
+        k.again = true
+        w.invalidate()
+    }
 }
 
 fn Kit.focus_to<M>(k: buk.Kit<M>, mut w: ui.Scene<buk.Msg<M>>, id: ui.Id) {
@@ -707,6 +746,7 @@ priv fn Kit.mind_window<M>(mut k: buk.Kit<M>, mut sh: ui.Window, mut w: ui.Scene
         let max = frame_zoomed(sh)
         if max != k.maximised {
             k.maximised = max
+            k.again = true
             w.invalidate()
         }
     }
@@ -718,6 +758,7 @@ priv fn Kit.mind_window<M>(mut k: buk.Kit<M>, mut sh: ui.Window, mut w: ui.Scene
         if still != k.system_still {
             k.system_still = still
             k.keep_still()
+            k.again = true
             w.invalidate()
         }
     }
@@ -727,5 +768,6 @@ priv fn Kit.mind_window<M>(mut k: buk.Kit<M>, mut sh: ui.Window, mut w: ui.Scene
 fn Kit.set_theme<M>(mut k: buk.Kit<M>, mut sh: ui.Window, mut w: ui.Scene<buk.Msg<M>>, theme: buk.Theme) needs { ui.WindowHost } {
     let _ = sh.set_theme(if theme.dark { .Dark } else { .Light })
     k.t = buk.Tokens.of(theme, k.t.still, k.size.w, k.size.h)
+    k.again = true
     w.invalidate()
 }
